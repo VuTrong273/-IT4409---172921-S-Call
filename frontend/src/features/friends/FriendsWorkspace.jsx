@@ -9,20 +9,23 @@ const views = [
   { id: 'all', label: 'Tất cả bạn bè', icon: 'users' },
   { id: 'incoming', label: 'Lời mời kết bạn', icon: 'incoming' },
   { id: 'outgoing', label: 'Lời mời đã gửi', icon: 'outgoing' },
+  { id: 'blocked', label: 'Đã chặn', icon: 'block' },
 ];
 const headings = {
   all: 'Danh sách bạn bè',
   incoming: 'Lời mời kết bạn',
   outgoing: 'Lời mời đã gửi',
   search: 'Tìm bạn',
+  blocked: 'Tài khoản đã chặn',
 };
 const emptyStates = {
   all: ['Chưa có bạn bè', 'Tìm một người bạn và bắt đầu kết nối.'],
   incoming: ['Chưa có lời mời mới', 'Lời mời kết bạn bạn nhận được sẽ xuất hiện ở đây.'],
   outgoing: ['Chưa có lời mời đang chờ', 'Những lời mời bạn gửi sẽ xuất hiện ở đây.'],
+  blocked: ['Chưa chặn tài khoản nào', 'Các tài khoản bạn chặn sẽ xuất hiện ở đây.'],
 };
 
-export default function FriendsWorkspace({ model, onMessage, onNotice }) {
+export default function FriendsWorkspace({ model, onMessage, onNotice, onProfile }) {
   const [view, setView] = useState('all');
   const [query, setQuery] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,12 +33,12 @@ export default function FriendsWorkspace({ model, onMessage, onNotice }) {
   const searchRef = useRef(null);
   const isSearch = view === 'search';
   const title = headings[view];
-  const collections = { all: model.friends, incoming: model.incoming, outgoing: model.outgoing };
+  const collections = { all: model.friends, incoming: model.incoming, outgoing: model.outgoing, blocked: model.blocked };
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const matches = isSearch ? model.searchUsers(searchQuery) : collections[view].filter((user) => (
     `${user.displayName} ${user.username}`.toLocaleLowerCase().includes(normalizedQuery)
   )).slice().sort((a, b) => a.displayName.localeCompare(b.displayName, 'vi'));
-  const counts = { all: model.friends.length, incoming: model.incoming.length, outgoing: model.outgoing.length };
+  const counts = { all: model.friends.length, incoming: model.incoming.length, outgoing: model.outgoing.length, blocked: model.blocked.length };
   const idleSearch = isSearch && !searchQuery;
 
   useEffect(() => {
@@ -59,7 +62,7 @@ export default function FriendsWorkspace({ model, onMessage, onNotice }) {
     setSearchQuery(value);
   }
   function send(user) {
-    model.sendRequest(user.id);
+    model.sendRequest(user);
     onNotice(`Đã gửi lời mời kết bạn đến ${user.displayName}.`);
   }
   function accept(user) {
@@ -109,9 +112,9 @@ export default function FriendsWorkspace({ model, onMessage, onNotice }) {
             onClear={() => { setQuery(''); setSearchQuery(''); setSearchError(''); searchRef.current?.focus(); }}
             onSubmit={isSearch ? search : (event) => event.preventDefault()}
           />
-          {!idleSearch && <p className="friends-results-count" role="status">{isSearch ? matches.length : counts[view]} {isSearch ? 'kết quả' : view === 'all' ? 'bạn bè' : 'lời mời'}{isSearch ? ` cho “${searchQuery}”` : ''}</p>}
+          {!idleSearch && <p className="friends-results-count" role="status">{isSearch ? matches.length : counts[view]} {isSearch ? 'kết quả' : view === 'all' ? 'bạn bè' : view === 'blocked' ? 'tài khoản đã chặn' : 'lời mời'}{isSearch ? ` cho “${searchQuery}”` : ''}</p>}
           {matches.length > 0 && !idleSearch ? <div className="friends-user-list">
-            {matches.map((user) => <FriendCard key={user.id} user={user} onMessage={onMessage} onSend={send} onAccept={accept} onReject={reject} onCancel={cancel} />)}
+            {matches.map((user) => <FriendCard key={user.id} user={user} onMessage={onMessage} onProfile={onProfile} onSend={send} onAccept={accept} onReject={reject} onCancel={cancel} />)}
           </div> : <div className="friends-empty-state">
             <span className="friends-empty-icon"><FriendIcon name={isSearch ? 'search' : view === 'all' ? 'users' : view} /></span>
             <h3>{emptyTitle}</h3><p>{emptyDescription}</p>

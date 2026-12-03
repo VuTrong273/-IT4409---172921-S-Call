@@ -5,6 +5,7 @@ export const RESEND_SECONDS = 30;
 const challenges = new Map();
 
 export function requestRegistrationCode({ email, ttlSeconds = OTP_TTL_SECONDS }) {
+  if (!import.meta.env.DEV) return Promise.reject(new Error('Chức năng gửi mã xác minh đăng ký hiện chưa khả dụng.'));
   const id = crypto.randomUUID();
   const random = crypto.getRandomValues(new Uint32Array(1))[0];
   const code = String(random % 1_000_000).padStart(6, '0');

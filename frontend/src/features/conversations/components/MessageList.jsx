@@ -1,35 +1,159 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
-import { asset } from '../chatAssets.js';
-import { Avatar } from './ChatPrimitives.jsx';
-import { formatFileSize, messageMatches } from '../chatModel.js';
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Avatar, Icon } from './ChatPrimitives.jsx';
+import { attachmentDetails, messageExcerpt, messageSender } from '../chatModel.js';
+import ActionIcon from './ConversationActionIcon.jsx';
+import MessageActions, { MessageReaction } from './MessageActions.jsx';
+import { callDirectionLabel, callResultLabel, formatCallElapsed, formatCallTime } from '../../calls/callModel.js';
 
-function MessageContent({ message, query, onImage }) {
-  if (message.recalled) return <p className="chat-bubble chat-recalled">Tin nhắn đã được thu hồi</p>;
-  if (message.kind === 'file') return <a className="chat-file" href={message.url} download={message.name}><img src={asset('8e9a9.svg')} alt="" /><span><strong>{message.name}</strong><small>{formatFileSize(message.size)} · Tải xuống</small></span><span className="chat-download"><img src={asset('86474.svg')} alt="" /></span></a>;
+function MessageContent({ message, onImage, onCallAgain, time }) {
+  if (message.recalled) return <p className="chat-bubble chat-recalled">Tin nhắn đã được thu hồi{time}</p>;
+  if (message.kind === 'call') {
+    const duration = message.callResult === 'completed'
+      ? formatCallElapsed(message.callDuration)
+      : message.callResult && callResultLabel({ result: message.callResult, direction: message.callDirection });
+    return <div className="chat-bubble chat-call-event" data-direction={message.callDirection}>
+      <div className="chat-call-event-summary">
+        <span className="chat-call-event-icon" aria-hidden="true">
+          <Icon name={message.callType === 'video' ? 'video' : 'phone'} />
+          {message.callDirection && <ActionIcon name={message.callDirection === 'incoming' ? 'callIncoming' : 'callOutgoing'} />}
+        </span>
+        <div className="chat-call-event-detail">
+          <strong>{message.callDirection ? callDirectionLabel(message.callType, message.callDirection) : message.text}</strong>
+          {duration && <span>{duration}</span>}
+        </div>
+      </div>
+      {onCallAgain && <div className="chat-call-event-footer">
+        <button type="button" className="chat-call-event-retry"
+          onClick={() => onCallAgain(message.callType ?? 'voice')}>Gọi lại</button>
+      </div>}
+    </div>;
+  }
+  if (message.kind === 'file') {
+    const name = message.name || 'Tệp đính kèm';
+    return <a className="chat-file" href={message.url} download={name} aria-label={`Tải xuống ${name}`} title={name}>
+      <span className="chat-file-icon"><ActionIcon name="file" /></span>
+      <span className="chat-file-info"><strong>{name}</strong><small>{attachmentDetails(message)}</small></span>
+      <span className="chat-download"><ActionIcon name="download" /></span>
+    </a>;
+  }
   if (message.kind === 'image') return <button type="button" className="chat-uploaded-image" onClick={() => onImage(message)} aria-label={`Xem ảnh ${message.name}`}><img src={message.url} alt={message.name} /></button>;
-  return <p className={`chat-bubble ${query && messageMatches(message, query) ? 'is-match' : ''}`}>{message.text}</p>;
+  return <p className="chat-bubble">{message.text}{time}</p>;
 }
 
-export default function MessageList({ active, history, messageSearch, jumpTarget, onRecall, onImage }) {
+function MessageRow({ active, message, reply, onImage, onAction, onJump, onCallAgain, canReply, canPin, highlighted, showTime }) {
+  const rowRef = useRef(null);
+  const press = useRef(null);
+  const suppressClick = useRef(false);
+  const [touchOpen, setTouchOpen] = useState(false);
+  const status = message.mine && !message.recalled && { read: 'Đã xem', sent: 'Đã gửi' }[message.status];
+  const timeInBubble = message.recalled || !['call', 'file', 'image'].includes(message.kind);
+  const time = showTime && <time dateTime={message.createdAt}
+    title={message.callStartedAt ? `Bắt đầu ${formatCallTime(message.callStartedAt)} · Kết thúc ${message.time}` : undefined}>{message.time}</time>;
+  const timeBelowBubble = timeInBubble ? null : time;
+
+  function stopPress() {
+    clearTimeout(press.current?.timer);
+    press.current = null;
+  }
+  useEffect(() => () => { clearTimeout(press.current?.timer); }, []);
+  useEffect(() => {
+    if (!touchOpen) return;
+    const dismiss = (event) => {
+      if (!rowRef.current?.contains(event.target)) setTouchOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [touchOpen]);
+
+  return <div id={`message-${message.id}`} ref={rowRef} className={`chat-message-block ${highlighted ? 'chat-jump-target' : ''}`}
+    onPointerDown={(event) => {
+      suppressClick.current = false;
+      if (event.pointerType !== 'touch' || event.target.closest('.chat-message-actions, .chat-reaction-picker')) return;
+      stopPress();
+      press.current = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+        suppressClick.current = true;
+        setTouchOpen(true);
+      }, 500) };
+    }}
+    onPointerMove={(event) => {
+      if (press.current && Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 12) stopPress();
+    }}
+    onPointerUp={stopPress} onPointerCancel={stopPress}
+    onContextMenu={(event) => { if (touchOpen || press.current) event.preventDefault(); }}
+    onClickCapture={(event) => {
+      if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; }
+    }}>
+    <div className={`chat-message ${message.mine || message.callDirection === 'outgoing' ? 'is-mine' : ''} ${touchOpen ? 'is-touch-active' : ''}`}>
+      <div className="chat-message-content">
+        {message.sender && !message.mine && <small className="chat-sender">{message.sender}</small>}
+        {message.forwarded && <small className="chat-forwarded-tag"><ActionIcon name="forward" />Tin nhắn chuyển tiếp</small>}
+        {message.replyToId && (reply
+          ? <button type="button" className="chat-message-quote" onClick={() => onJump(reply.id)}><strong>{messageSender(reply, active)}</strong><span>{messageExcerpt(reply)}</span></button>
+          : <span className="chat-message-quote">{messageExcerpt()}</span>)}
+        <div className="chat-message-line">
+          <div className="chat-message-bubble-wrap">
+            <MessageContent message={message} onImage={onImage} onCallAgain={onCallAgain} time={timeInBubble ? time : null} />
+            {!message.recalled && message.kind !== 'call' && <MessageReaction message={message} onAction={onAction} touchOpen={touchOpen} />}
+          </div>
+          <MessageActions message={message} onAction={onAction} canReply={canReply} canPin={canPin} />
+        </div>
+      </div>
+      {(timeBelowBubble || status) && <div className="chat-message-meta">
+        {timeBelowBubble}
+        {status && <span>{status}</span>}
+      </div>}
+    </div>
+  </div>;
+}
+
+export default function MessageList({ active, history, searchOpen, jumpTarget, onAction, onJump, onImage, onProfile, onCallAgain, canReply, canPin }) {
   const logRef = useRef(null);
-  const recallRef = useRef(null);
-  const [recalling, setRecalling] = useState(null);
-  useEffect(() => { if (logRef.current && !messageSearch.trim()) logRef.current.scrollTop = logRef.current.scrollHeight; }, [active.id, history.length, messageSearch]);
-  useEffect(() => { if (jumpTarget) document.getElementById(`message-${jumpTarget.id}`)?.scrollIntoView({ block: 'center' }); }, [jumpTarget]);
-  useEffect(() => { if (recalling && !recallRef.current.open) recallRef.current.showModal(); }, [recalling]);
+  const previous = useRef(null);
+  const [highlightedId, setHighlightedId] = useState(null);
+  const scrollToLatest = useEffectEvent(() => {
+    const log = logRef.current;
+    if (log && !searchOpen) log.scrollTop = log.scrollHeight;
+  });
+  useEffect(() => {
+    const last = previous.current;
+    if (last?.id !== active.id || history.length > last.length) scrollToLatest();
+    previous.current = { id: active.id, length: history.length };
+  }, [active.id, history.length]);
+  useEffect(() => {
+    const log = logRef.current;
+    const target = jumpTarget && document.getElementById(`message-${jumpTarget.id}`);
+    if (!target || !log?.contains(target)) { setHighlightedId(null); return; }
+    const message = target.getBoundingClientRect();
+    log.scrollTop += message.top - log.getBoundingClientRect().top + (message.height - log.clientHeight) / 2;
+    setHighlightedId(jumpTarget.id);
+    const timeout = setTimeout(() => setHighlightedId(null), 2200);
+    return () => clearTimeout(timeout);
+  }, [jumpTarget]);
+  const messagesById = new Map(history.map((message) => [message.id, message]));
   const day = (message) => message.createdAt ? new Date(message.createdAt).toLocaleDateString('vi-VN') : 'Hôm nay';
   return <div className="chat-message-area">
     <div className="chat-log" ref={logRef} role="log" aria-label="Tin nhắn" aria-live="polite" aria-relevant="additions">
-      {history.length === 0 && <div className="chat-conversation-start"><Avatar contact={active} /><h2>{active.nickname || active.name}</h2><p>Bắt đầu bằng một lời chào.</p></div>}
-      {history.map((message, index) => <Fragment key={message.id}>
-        {(index === 0 || day(history[index - 1]) !== day(message)) && <div className="chat-date-separator"><span>{day(message)}</span></div>}
-        <div id={`message-${message.id}`} className={`chat-message-block ${jumpTarget?.id === message.id ? 'chat-jump-target' : ''}`}><div className={`chat-message ${message.mine ? 'is-mine' : ''}`}>
-          <div className="chat-message-content">{message.sender && !message.mine && <small className="chat-sender">{message.sender}</small>}<MessageContent message={message} query={messageSearch} onImage={onImage} />
-          </div>
-          <div className="chat-message-meta"><time>{message.time}</time>{message.mine && !message.recalled && <span>{message.status === 'read' ? 'Đã xem' : message.status === 'sent' ? 'Đã gửi' : 'Chỉ lưu trên máy'}</span>}{message.mine && !message.recalled && <details className="chat-message-menu"><summary aria-label="Thao tác tin nhắn">•••</summary><button type="button" onClick={(event) => { event.currentTarget.closest('details').open = false; setRecalling(message); }}>Thu hồi</button></details>}</div>
-        </div></div>
-      </Fragment>)}
+      {history.length === 0 && <div className="chat-conversation-start">
+        {onProfile && active.type !== 'group'
+          ? <button type="button" className="chat-profile-avatar-button" aria-label={`Xem hồ sơ ${active.nickname || active.name}`} aria-haspopup="dialog" onClick={() => onProfile(active)}><Avatar contact={active} /></button>
+          : <Avatar contact={active} />}
+        <h2>{active.nickname || active.name}</h2><p>Bắt đầu bằng một lời chào.</p>
+      </div>}
+      {history.map((message, index) => {
+        const next = history[index + 1];
+        const messageDay = day(message);
+        const sameSender = next && Boolean(next.mine) === Boolean(message.mine)
+          && (message.mine || ((active.type !== 'group' || message.sender) && next.sender === message.sender));
+        const continuesGroup = sameSender && message.kind !== 'call' && next.kind !== 'call'
+          && next.time === message.time && day(next) === messageDay;
+
+        return <Fragment key={message.id}>
+          {(index === 0 || day(history[index - 1]) !== messageDay) && <div className="chat-date-separator"><span>{messageDay}</span></div>}
+          <MessageRow active={active} message={message} reply={messagesById.get(message.replyToId)}
+            onImage={onImage} onAction={onAction} onJump={onJump} onCallAgain={onCallAgain} canReply={canReply} canPin={canPin}
+            highlighted={highlightedId === message.id} showTime={!continuesGroup} />
+        </Fragment>;
+      })}
     </div>
-    <dialog ref={recallRef} className="chat-dialog" onClose={() => setRecalling(null)}><h2>Thu hồi tin nhắn?</h2><p>Tin nhắn sẽ được thay bằng thông báo đã thu hồi trong bản xem thử này.</p><div className="chat-dialog-actions"><button type="button" onClick={() => recallRef.current.close()}>Hủy</button><button type="button" className="chat-action-primary" onClick={() => { onRecall(recalling.id); recallRef.current.close(); }}>Thu hồi</button></div></dialog>
   </div>;
 }

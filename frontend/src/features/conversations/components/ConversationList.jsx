@@ -1,13 +1,22 @@
 import { Avatar, Icon } from './ChatPrimitives.jsx';
-import { useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ConversationActionIcon from './ConversationActionIcon.jsx';
-import { filterConversations } from '../chatModel.js';
+import SidebarSearchResults, { sidebarSearchTabs } from './SidebarSearchResults.jsx';
+import { filterConversations, muteDeadline, muteOptions } from '../chatModel.js';
 
 function ConversationItem({ person, selected, friendsOnly, onSelect }) {
   return <button type="button" className={`chat-person ${selected ? 'is-selected' : ''}`} onClick={() => onSelect(person)} aria-current={selected ? 'true' : undefined}>
     <Avatar contact={person} />
     <span className="chat-person-copy">
-      <span className="chat-person-top"><strong>{person.nickname || person.name}</strong><time>{person.time}</time></span>
+      <span className="chat-person-top">
+        <strong>{person.nickname || person.name}</strong>
+        <span className="chat-person-meta">
+          <time>{person.time}</time>
+          {person.muted && <span className="chat-person-muted" role="img" aria-label="Đã tắt thông báo" title="Đã tắt thông báo">
+            <ConversationActionIcon name="bellOff" />
+          </span>}
+        </span>
+      </span>
       <span className="chat-person-bottom">
         <span>{friendsOnly ? 'Đang hoạt động' : person.preview}</span>
         {person.unread > 0 && !friendsOnly && <span className="chat-unread" aria-label={`${person.unread} tin chưa đọc`}>{person.unread}</span>}
@@ -16,8 +25,155 @@ function ConversationItem({ person, selected, friendsOnly, onSelect }) {
   </button>;
 }
 
-export default function ConversationList({ people, activeId, tab, filter, archived, onSelect, onNewGroup, onFilterChange, onToggleArchive }) {
+function ConversationMenu({ person, pinSet, onAction, onMute }) {
+  const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  const menuId = useId();
+  const muteOptionsId = useId();
+  const muteTrigger = useRef(null);
+  const muteMenuRef = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [muteChoices, setMuteChoices] = useState(null);
+  function closeOnMove(event) {
+    const menu = menuRef.current;
+    const insideMenu = event.target instanceof Node && menu?.contains(event.target);
+    if (menu?.matches(':popover-open') && !insideMenu) menu.hidePopover();
+  }
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener('scroll', closeOnMove, true);
+    window.addEventListener('resize', closeOnMove);
+    return () => {
+      window.removeEventListener('scroll', closeOnMove, true);
+      window.removeEventListener('resize', closeOnMove);
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const trigger = triggerRef.current;
+    if (!open || !menu || !trigger) return;
+    const anchor = trigger.getBoundingClientRect();
+    const { width, height } = menu.getBoundingClientRect();
+    const spacing = 8;
+    let left = Math.max(spacing, Math.min(anchor.left + spacing, window.innerWidth - width - spacing));
+    const top = Math.max(spacing, Math.min(anchor.top + anchor.height / 2, window.innerHeight - height - spacing));
+    const submenu = muteMenuRef.current;
+    const showSubmenu = muteChoices && submenu?.matches(':popover-open');
+    let opensLeft = false;
+    if (showSubmenu) {
+      const overlap = 6;
+      const rightLimit = window.innerWidth - spacing - submenu.offsetWidth;
+      if (left + width - overlap > rightLimit) {
+        opensLeft = left - submenu.offsetWidth + overlap >= spacing;
+        if (!opensLeft) left = Math.max(spacing, rightLimit - width + overlap);
+      }
+      submenu.style.left = `${opensLeft ? left - submenu.offsetWidth + overlap : left + width - overlap}px`;
+    }
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    if (showSubmenu) {
+      const row = muteTrigger.current.getBoundingClientRect();
+      submenu.style.top = `${Math.max(spacing, Math.min(row.top, window.innerHeight - submenu.offsetHeight - spacing))}px`;
+      submenu.querySelector('button')?.focus({ preventScroll: true });
+    }
+  }, [open, muteChoices]);
+
+  function handleToggle(event) {
+    if (event.target !== event.currentTarget) return;
+    const menu = menuRef.current;
+    const visible = menu.matches(':popover-open');
+    setOpen(visible);
+    if (visible) menu.querySelector('button').focus({ preventScroll: true });
+    else setMuteChoices(null);
+  }
+
+  function closeMenu() {
+    menuRef.current.hidePopover();
+    triggerRef.current.focus({ preventScroll: true });
+  }
+
+  function choose(action) {
+    closeMenu();
+    onAction(action, person);
+  }
+
+  return <>
+    <button ref={triggerRef} type="button" className="chat-icon-button chat-row-trigger" aria-controls={menuId}
+      aria-expanded={open} aria-label={'Tùy chọn hội thoại ' + (person.nickname || person.name)} popoverTarget={menuId}>
+      <ConversationActionIcon name="more" />
+    </button>
+    <div ref={menuRef} id={menuId} popover="auto" className="chat-popover chat-row-popover" onToggle={handleToggle}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (muteMenuRef.current?.matches(':popover-open')) {
+          muteMenuRef.current.hidePopover();
+          muteTrigger.current?.focus({ preventScroll: true });
+        } else closeMenu();
+      }}>
+      <button type="button" onClick={() => choose('pin')}>
+        {person.pinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại'}
+      </button>
+      <hr />
+      <button ref={muteTrigger} type="button" aria-expanded={person.muted ? undefined : Boolean(muteChoices)}
+        aria-controls={person.muted ? undefined : muteOptionsId}
+        popoverTarget={person.muted ? undefined : muteOptionsId}
+        onClick={person.muted ? () => choose('mute') : undefined}>
+        {person.muted ? 'Bật thông báo' : 'Tắt thông báo'}
+        {!person.muted && <ConversationActionIcon name="chevron" />}
+      </button>
+      {!person.muted && <div ref={muteMenuRef} id={muteOptionsId} popover="auto" className="chat-popover chat-row-mute-choices"
+        aria-label="Thời gian tắt thông báo" onToggle={(event) => setMuteChoices(event.newState === 'open' ? muteOptions() : null)}>
+        {muteChoices?.map((option) => <button key={option.label} type="button" onClick={() => {
+          closeMenu();
+          onMute(person, option.until ?? muteDeadline(option.hours));
+        }}>
+          <span>{option.label}</span>{option.detail && <small>{option.detail}</small>}
+        </button>)}
+      </div>}
+      <hr />
+      <button type="button" aria-haspopup="dialog" onClick={() => choose('lock')}>
+        {pinSet ? 'Tắt khóa PIN' : 'Đặt khóa PIN'}
+      </button>
+      <button type="button" onClick={() => choose('archive')}>
+        {person.archived ? 'Bỏ lưu trữ cuộc trò chuyện' : 'Lưu trữ cuộc trò chuyện'}
+      </button>
+    </div>
+  </>;
+}
+
+export default function ConversationList({ people, contacts, pins, activeId, tab, filter, archived, onSelect, profileId, historyFor, onAction, onMute, onNewGroup, onFilterChange, onToggleArchive }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [category, setCategory] = useState('all');
+  const searchInput = useRef(null);
+  const recentKey = profileId ? `scall-sidebar-recent:${profileId}` : null;
+  const [recentIds, setRecentIds] = useState(() => {
+    if (!recentKey) return [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(recentKey));
+      return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function closeSearch() {
+    setSearching(false);
+    setCategory('all');
+    onFilterChange('');
+  }
+
+  function openSearchResult(person, messageId) {
+    if (!messageId && person.type !== 'group') {
+      const next = [person.id, ...recentIds.filter((id) => id !== person.id)].slice(0, 12);
+      setRecentIds(next);
+      try { if (recentKey) localStorage.setItem(recentKey, JSON.stringify(next)); } catch { /* Storage unavailable. */ }
+    }
+    onSelect(person, messageId);
+  }
   function selectFilter(next) {
     const showArchived = next === 'archived';
     setUnreadOnly(next === 'unread');
@@ -28,28 +184,59 @@ export default function ConversationList({ people, activeId, tab, filter, archiv
   }
 
   const friendsOnly = tab === 'friends';
+  const searchActionLabel = searching ? 'Đóng tìm kiếm' : 'Tạo nhóm trò chuyện';
   const search = filter.trim().toLocaleLowerCase();
-  const visiblePeople = filterConversations(people, { search, archived, unreadOnly: !archived && unreadOnly });
+  const visiblePeople = filterConversations(people, {
+    archived,
+    unreadOnly: !archived && unreadOnly,
+    includeArchivedPinned: tab === 'chat' && !archived && !unreadOnly,
+  });
   const unreadCount = people.filter((person) => !person.archived && person.unread > 0).length;
   const pinned = tab === 'chat' && !archived ? visiblePeople.filter((person) => person.pinned) : [];
   const remaining = visiblePeople.filter((person) => friendsOnly || archived || !person.pinned);
 
   function renderPerson(person) {
-    return <ConversationItem key={person.id} person={person} selected={person.id === activeId && tab === 'chat'} friendsOnly={friendsOnly} onSelect={onSelect} />;
+    return <div className="chat-person-row" key={person.id}>
+      <ConversationItem person={person} selected={person.id === activeId && tab === 'chat'} friendsOnly={friendsOnly} onSelect={onSelect} />
+      {tab === 'chat' && <ConversationMenu person={person} pinSet={!!pins[person.id]} onAction={onAction} onMute={onMute} />}
+    </div>;
   }
 
-  return <aside className="chat-list-panel" aria-label="Danh sách hội thoại">
+  return <aside className="chat-list-panel" aria-label="Danh sách hội thoại" onKeyDown={(event) => {
+    if (searching && event.key === 'Escape') {
+      event.stopPropagation();
+      closeSearch();
+    }
+  }}>
     <header className="chat-list-heading">
       <h1>{friendsOnly ? 'Bạn bè' : tab === 'calls' ? 'Cuộc gọi' : 'Tin nhắn'}</h1>
-      {tab === 'chat' && <button type="button" className="chat-create-trigger" aria-label="Tạo nhóm trò chuyện" title="Tạo nhóm trò chuyện" aria-haspopup="dialog" onClick={onNewGroup}>
-        <ConversationActionIcon name="group" />
-      </button>}
     </header>
-    <label className="chat-search">
-      <Icon name="searchBlue" />
-      <input aria-label="Tìm hội thoại hoặc bạn bè" placeholder={friendsOnly ? 'Tìm bạn bè' : 'Tìm cuộc trò chuyện'} value={filter} onChange={(event) => onFilterChange(event.target.value)} />
-    </label>
-    {tab === 'chat' && <div className="chat-list-filters" role="group" aria-label="Lọc hội thoại">
+    <div className="chat-sidebar-search-row">
+      <div className="chat-search chat-panel-search-field" role="search">
+        <ConversationActionIcon name="search" />
+        <input ref={searchInput} aria-label="Tìm trong Tin nhắn" placeholder="Nhập từ khóa để tìm kiếm" value={filter}
+          onFocus={() => setSearching(true)} onClick={() => setSearching(true)} onChange={(event) => {
+            setSearching(true);
+            onFilterChange(event.target.value);
+            if (!event.target.value.trim()) setCategory('all');
+          }} />
+        {filter && <button type="button" aria-label="Xóa từ khóa" onClick={() => {
+          onFilterChange('');
+          setCategory('all');
+          searchInput.current?.focus();
+        }}>×</button>}
+      </div>
+      {tab === 'chat' && <button type="button" className={searching ? 'chat-create-trigger chat-sidebar-search-dismiss' : 'chat-create-trigger'}
+        aria-label={searchActionLabel} title={searchActionLabel}
+        aria-haspopup={searching ? undefined : 'dialog'} onClick={searching ? closeSearch : onNewGroup}>
+        {searching ? 'Đóng' : <ConversationActionIcon name="group" />}
+      </button>}
+    </div>
+    {searching && search && <div className="chat-list-filters chat-sidebar-search-tabs" role="group" aria-label="Loại kết quả tìm kiếm">
+      {sidebarSearchTabs.map(([value, label]) => <button key={value} type="button" aria-pressed={category === value}
+        onClick={() => setCategory(value)}>{label}</button>)}
+    </div>}
+    {tab === 'chat' && !searching && <div className="chat-list-filters" role="group" aria-label="Lọc hội thoại">
       <button type="button" aria-pressed={!archived && !unreadOnly} onClick={() => selectFilter('all')}>Tất cả</button>
       <button type="button" aria-pressed={!archived && unreadOnly} onClick={() => selectFilter('unread')}>
         Chưa đọc {unreadCount > 0 && <span>{unreadCount > 99 ? '99+' : unreadCount}</span>}
@@ -57,7 +244,9 @@ export default function ConversationList({ people, activeId, tab, filter, archiv
       <button type="button" aria-pressed={archived} onClick={() => selectFilter('archived')}>Đã lưu trữ</button>
     </div>}
     <div className="chat-contact-scroll">
-      {tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>Chưa có cuộc gọi</h2><p>Lịch sử cuộc gọi sẽ xuất hiện ở đây.</p></div> : <>
+      {searching ? <SidebarSearchResults query={search} category={category} people={people} contacts={contacts}
+        recentIds={recentIds} historyFor={historyFor} onOpen={openSearchResult} />
+        : tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>Chưa có cuộc gọi</h2><p>Lịch sử cuộc gọi sẽ xuất hiện ở đây.</p></div> : <>
         {pinned.length > 0 && <section>
           <h2 className="chat-list-label">Đã ghim</h2>
           <div className="chat-person-group">{pinned.map(renderPerson)}</div>
@@ -66,7 +255,7 @@ export default function ConversationList({ people, activeId, tab, filter, archiv
           <h2 className="chat-list-label">{friendsOnly ? 'Bạn bè của bạn' : archived ? 'Hội thoại đã lưu trữ' : 'Tất cả tin nhắn'}</h2>
           <div className="chat-person-group">{remaining.map(renderPerson)}</div>
         </section>
-        {visiblePeople.length === 0 && <p className="chat-empty-list">{filter ? 'Không tìm thấy kết quả phù hợp.' : 'Chưa có hội thoại trong mục này.'}</p>}
+        {!visiblePeople.length && <p className="chat-empty-list">Chưa có hội thoại trong mục này.</p>}
       </>}
     </div>
   </aside>;

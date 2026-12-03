@@ -6,6 +6,7 @@ const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
   message: <><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-1 2V11.5a8.5 8.5 0 0 1 18 0Z" /><path d="M7 10h9M7 14h6" /></>,
   check: <path d="m5 12 4 4L19 6" />,
+  block: <><circle cx="12" cy="12" r="9" /><path d="m6 18 12-12" /></>,
 };
 
 export default function FriendIcon({ name }) {

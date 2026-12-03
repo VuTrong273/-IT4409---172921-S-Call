@@ -1,11 +1,124 @@
+export const MESSAGE_CHARACTER_LIMIT = 5000;
+export const MIN_GROUP_MEMBERS = 2;
+
+export const GROUP_MEMBER_PERMISSIONS = {
+  editProfile: false,
+  pinMessages: false,
+  sendMessages: true,
+};
+
+export function isGroupLeader(group, userId) {
+  return group?.type === 'group' && !group.hasLeft && (group.leaderId ?? userId) === userId;
+}
+
+export function canUseGroupPermission(conversation, userId, permission) {
+  return conversation?.type !== 'group' || (!conversation.hasLeft && (
+    isGroupLeader(conversation, userId) || (conversation.memberPermissions?.[permission] ?? GROUP_MEMBER_PERMISSIONS[permission])
+  ));
+}
+
+export function nextGroupLeader(group) {
+  // Members are stored in the order they joined, excluding the current user.
+  return group.members?.[0];
+}
+
+export function groupAvatarError(file) {
+  if (!file.type.startsWith('image/')) return 'Vui lòng chọn tệp hình ảnh.';
+  if (file.size > 5 * 1024 * 1024) return 'Ảnh nhóm có dung lượng tối đa 5 MB.';
+  return '';
+}
+
+export function messageExcerpt(message) {
+  if (!message) return 'Tin nhắn không còn hiển thị';
+  if (message.recalled) return 'Tin nhắn đã được thu hồi';
+  return message.text || message.name || 'Tin nhắn';
+}
+
+export function conversationPreview(message) {
+  if (!message) return '';
+  if (message.recalled) return message.mine ? 'Bạn đã thu hồi một tin nhắn' : 'Tin nhắn đã được thu hồi';
+  if (message.kind === 'call') return messageExcerpt(message);
+
+  const prefix = message.mine ? 'Bạn: ' : '';
+  if (message.kind === 'image') return prefix + 'Đã gửi ảnh';
+  if (message.kind === 'file') return prefix + 'Đã gửi tệp';
+  if (message.kind === 'link' || sharedMessageLinks([message]).length) return prefix + 'Đã gửi liên kết';
+  return prefix + messageExcerpt(message);
+}
+
+export function messageSender(message, conversation) {
+  return message.mine ? 'Bạn' : message.sender || conversation.nickname || conversation.name;
+}
+
+export function countMessageCharacters(text) {
+  return Array.from(text).length;
+}
+
+export function sharedMessageLinks(history) {
+  return history.flatMap((message) => {
+    if (message.recalled) return [];
+    const matches = message.text?.match(/https?:\/\/[^\s<>]+/gi) ?? [];
+    return matches.flatMap((text, index) => {
+      try {
+        const url = new URL(text);
+        return [{ id: `${message.id}-${index}`, href: url.href, hostname: url.hostname, text }];
+      } catch {
+        return [];
+      }
+    });
+  });
+}
+
 export function formatFileSize(size = 0) {
   return size >= 1024 * 1024 ? `${(size / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.ceil(size / 1024))} KB`;
 }
-export function filterConversations(people, { search = '', archived = false, unreadOnly = false } = {}) {
+
+export function attachmentDetails({ name, size }) {
+  const extension = name?.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase();
+  return [extension || 'Tệp', Number.isFinite(size) ? formatFileSize(size) : ''].filter(Boolean).join(' · ');
+}
+
+export function filterConversations(people, { search = '', archived = false, unreadOnly = false, includeArchivedPinned = false } = {}) {
   const query = search.trim().toLocaleLowerCase();
-  return people.filter((person) => !!person.archived === archived
+  return people.filter((person) => (Boolean(person.archived) === archived || (!archived && includeArchivedPinned && person.pinned))
     && (!unreadOnly || person.unread > 0)
     && (person.name.toLocaleLowerCase().includes(query) || person.nickname?.toLocaleLowerCase().includes(query)));
+}
+
+export function sortConversationsByLatestMessage(people, messages) {
+  const latestTimes = new Map(people.map(({ id }) => {
+    const latestTime = (messages[id] ?? []).reduce((latest, message) => {
+      if (message.pendingDeletion) return latest;
+      return Math.max(latest, Date.parse(message.createdAt) || 0);
+    }, 0);
+    return [id, latestTime];
+  }));
+
+  return people.toSorted((a, b) => latestTimes.get(b.id) - latestTimes.get(a.id));
+}
+
+export function matchFriend(person, search) {
+  return [person.name, person.username, person.email].some((value) => value?.toLocaleLowerCase().includes(search));
+}
+
+export function muteDeadline(hours, now = new Date()) {
+  if (hours === null) return null;
+  if (hours !== 24) return now.getTime() + hours * 60 * 60 * 1000;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setMinutes(0, 0, 0);
+  return tomorrow.getTime();
+}
+
+export function muteOptions(now = new Date()) {
+  const until24 = muteDeadline(24, now);
+  const time = new Date(until24).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return [
+    { hours: 1, label: '1 giờ' },
+    { hours: 5, label: '5 giờ' },
+    { hours: 24, label: '24 giờ', until: until24, detail: `Đến ${time} ngày mai` },
+    { hours: null, label: 'Đến khi bật lại' },
+  ];
 }
 export function messageMatches(message, query) {
   return !message.recalled && `${message.text || ''} ${message.name || ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());

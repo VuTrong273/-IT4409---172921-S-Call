@@ -1,5 +1,5 @@
 import { WORKSPACE_PATHS } from '../../../app/workspaceRoutes.js';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api.js';
 import { useAuth } from '../../../app/providers/AuthProvider.jsx';
@@ -11,7 +11,7 @@ function apiErrorMessage(error) {
   if (error.code === 'EMAIL_TAKEN') return 'Email này đã được sử dụng.';
   if (error.code === 'USERNAME_TAKEN') return 'Tên đăng nhập này đã được sử dụng.';
   if (error.status === 400) return error.message || 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.';
-  if (error instanceof TypeError) return 'Không thể kết nối máy chủ. Hãy kiểm tra backend rồi thử lại.';
+  if (error instanceof TypeError || error.status === 404 || error.status >= 500) return 'Không thể kết nối máy chủ. Hãy kiểm tra backend rồi thử lại.';
   return error.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.';
 }
 
@@ -22,11 +22,13 @@ export default function useAuthForm(mode) {
   const [values, setValues] = useState({ email: '', username: '', displayName: '', identifier: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [passwordError, setPasswordError] = useState('');
   const update = (key) => (event) => setValues((current) => ({ ...current, [key]: event.target.value }));
 
   async function submit(event) {
     event.preventDefault();
+    if (pending.current) return;
     setError('');
     setPasswordError('');
     if (isRegister && !/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/.test(values.password)) {
@@ -37,6 +39,11 @@ export default function useAuthForm(mode) {
       setError('Tên đăng nhập cần 3–30 ký tự: chữ cái, số, dấu chấm hoặc gạch dưới.');
       return;
     }
+    if (!isRegister && !values.identifier.trim()) {
+      setError('Vui lòng nhập email hoặc tên đăng nhập.');
+      return;
+    }
+    pending.current = true;
     setBusy(true);
     try {
       const body = isRegister
@@ -48,6 +55,7 @@ export default function useAuthForm(mode) {
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }

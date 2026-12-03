@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { messageMatches } from '../chatModel.js';
+import { messageExcerpt, messageMatches } from '../chatModel.js';
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 
@@ -9,6 +9,7 @@ const presets = [
   { key: 'quarter', label: '3 tháng qua' },
 ];
 const emptyRange = { from: '', to: '' };
+const weekdays = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
@@ -30,9 +31,87 @@ function presetRange(preset) {
   return { from: dateKey(from), to };
 }
 
-const mine = { key: 'mine', name: 'Bạn' };
+function monthFor(key) {
+  const date = key ? new Date(`${key}T00:00:00`) : new Date();
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
 
-export default function ConversationSearch({ active, history, query, onQuery, onClose, onSelect }) {
+function DateFilter({ range, presetKey, onCancel, onConfirm }) {
+  const [draft, setDraft] = useState(range);
+  const [selectedPreset, setSelectedPreset] = useState(presetKey);
+  const [bound, setBound] = useState('from');
+  const [month, setMonth] = useState(() => monthFor(range.from || range.to));
+  const [showPresets, setShowPresets] = useState(false);
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const today = dateKey(new Date());
+  const days = Array.from({ length: 42 }, (_, index) => new Date(year, monthIndex, 1 + index - month.getDay()));
+
+  function chooseDay(key) {
+    setSelectedPreset('');
+    setMonth(monthFor(key));
+    if (bound === 'from') {
+      setDraft({ from: key, to: draft.to >= key ? draft.to : '' });
+      setBound('to');
+    } else {
+      setDraft({ ...draft, to: key });
+    }
+  }
+
+  return <div className="chat-search-filter-popup chat-date-popup" aria-label="Chọn ngày gửi" role="group">
+    <button type="button" className="chat-date-suggestions" aria-expanded={showPresets} onClick={() => setShowPresets((open) => !open)}>
+      Gợi ý thời gian <ActionIcon name="chevron" />
+    </button>
+    {showPresets && <div className="chat-date-presets">{presets.map((preset) => <button type="button" key={preset.key}
+      aria-pressed={selectedPreset === preset.key} onClick={() => {
+        const next = presetRange(preset);
+        setDraft(next);
+        setSelectedPreset(preset.key);
+        setBound('to');
+        setMonth(monthFor(next.to));
+        setShowPresets(false);
+      }}>{preset.label}</button>)}</div>}
+    <fieldset className="chat-date-range">
+      <legend>Chọn khoảng thời gian</legend>
+      {['from', 'to'].map((key) => {
+        const label = key === 'from' ? 'Từ ngày' : 'Đến ngày';
+        const value = draft[key] && new Date(`${draft[key]}T00:00:00`).toLocaleDateString('vi-VN');
+        return <button type="button" key={key} aria-label={value ? `${label} ${value}` : label} aria-pressed={bound === key} onClick={() => {
+          setBound(key);
+          if (draft[key]) setMonth(monthFor(draft[key]));
+        }}><span>{value || label}</span><ActionIcon name="calendar" /></button>;
+      })}
+    </fieldset>
+    <div className="chat-date-month">
+      <strong aria-live="polite">Tháng {monthIndex + 1}, {year}</strong>
+      <button className="chat-date-prev" type="button" aria-label="Tháng trước" onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}><ActionIcon name="chevron" /></button>
+      <button className="chat-date-next" type="button" aria-label="Tháng sau" disabled={dateKey(new Date(year, monthIndex + 1, 1)) > today}
+        onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}><ActionIcon name="chevron" /></button>
+    </div>
+    <div className="chat-date-grid">
+      {weekdays.map((day) => <span key={day}>{day}</span>)}
+      {days.map((date) => {
+        const key = dateKey(date);
+        return <button key={key} type="button" aria-label={date.toLocaleDateString('vi-VN')} aria-current={key === today ? 'date' : undefined}
+          aria-pressed={key === draft.from || key === draft.to} data-outside-month={date.getMonth() !== monthIndex}
+          data-in-range={Boolean(draft.from && draft.to && key > draft.from && key < draft.to)}
+          disabled={key > today || (bound === 'to' && key < draft.from)} onClick={() => chooseDay(key)}>{date.getDate()}</button>;
+      })}
+    </div>
+    <div className="chat-date-actions">
+      {(draft.from || draft.to) && <button type="button" className="chat-date-reset" onClick={() => {
+        setDraft(emptyRange);
+        setSelectedPreset('');
+        setBound('from');
+      }}>Xóa ngày</button>}
+      <button type="button" className="chat-date-cancel" onClick={onCancel}>Hủy</button>
+      <button type="button" className="chat-date-confirm" disabled={!draft.from && !draft.to && !range.from && !range.to}
+        onClick={() => onConfirm(draft, selectedPreset)}>Xác nhận</button>
+    </div>
+  </div>;
+}
+
+export default function ConversationSearch({ active, history, profile, query, onQuery, onClose, onSelect }) {
   const [sender, setSender] = useState('');
   const [senderQuery, setSenderQuery] = useState('');
   const [range, setRange] = useState(emptyRange);
@@ -52,6 +131,7 @@ export default function ConversationSearch({ active, history, query, onQuery, on
   }, [popup]);
 
   const isGroup = active.type === 'group';
+  const mine = { ...profile, key: 'mine', name: 'Bạn' };
   const other = { ...active, name: active.nickname || active.name, key: 'other' };
   const senders = [mine, ...(isGroup ? (active.members ?? []).map((member) => ({ ...member, key: 'member:' + member.id })) : [other])];
   function getSender(message) {
@@ -68,9 +148,8 @@ export default function ConversationSearch({ active, history, query, onQuery, on
   }
   const senderMatches = [...senderOptions.values()].filter((person) => person.name.toLocaleLowerCase().includes(senderQuery.trim().toLocaleLowerCase()));
   const hasDate = Boolean(range.from || range.to);
-  const invalidRange = Boolean(range.from && range.to && range.from > range.to);
   const hasFilter = Boolean(query.trim() || sender || hasDate);
-  const matches = hasFilter && !invalidRange ? history.filter((message) => {
+  const matches = hasFilter ? history.filter((message) => {
     if (message.recalled || (query.trim() && !messageMatches(message, query))) return false;
     if (sender && getSender(message).key !== sender) return false;
     if (!hasDate) return true;
@@ -83,11 +162,6 @@ export default function ConversationSearch({ active, history, query, onQuery, on
   function closeFilter(trigger) {
     setPopup('');
     trigger.current?.focus();
-  }
-
-  function updateDate(bound, value) {
-    setPresetKey('');
-    setRange((current) => ({ ...current, [bound]: value }));
   }
 
   return <aside className="chat-side-panel chat-search-panel" aria-label="Tìm kiếm trong trò chuyện">
@@ -132,35 +206,32 @@ export default function ConversationSearch({ active, history, query, onQuery, on
               {!senderMatches.length && <p>Không tìm thấy người gửi.</p>}
             </div>
           </div>}
-          {popup === 'date' && <div className="chat-search-filter-popup chat-date-popup" aria-label="Chọn ngày gửi" role="group">
-            <p>Gợi ý thời gian</p>
-            <div className="chat-date-presets">{presets.map((preset) => <button type="button" key={preset.key} aria-pressed={presetKey === preset.key} onClick={() => {
-              setRange(presetRange(preset));
-              setPresetKey(preset.key);
+          {popup === 'date' && <DateFilter range={range} presetKey={presetKey} onCancel={() => closeFilter(dateTrigger)}
+            onConfirm={(nextRange, nextPreset) => {
+              setRange(nextRange);
+              setPresetKey(nextPreset);
               closeFilter(dateTrigger);
-            }}>{preset.label}</button>)}</div>
-            <fieldset className="chat-date-range">
-              <legend>Chọn khoảng thời gian</legend>
-              <label>Từ ngày<input type="date" value={range.from} onChange={(event) => updateDate('from', event.target.value)} /></label>
-              <label>Đến ngày<input type="date" value={range.to} onChange={(event) => updateDate('to', event.target.value)} /></label>
-              {invalidRange && <p role="alert">Ngày kết thúc phải từ ngày bắt đầu trở đi.</p>}
-            </fieldset>
-            <button type="button" className="chat-search-clear" onClick={() => { setRange(emptyRange); setPresetKey(''); closeFilter(dateTrigger); }}>Xóa ngày đã chọn</button>
-          </div>}
+            }} />}
         </div>
         {(sender || hasDate) && <button type="button" className="chat-search-clear" onClick={() => { setSender(''); setRange(emptyRange); setPresetKey(''); setPopup(''); }}>Xóa bộ lọc</button>}
       </div>
       {!hasFilter ? <div className="chat-search-empty">
         <div className="chat-search-empty-icon"><ActionIcon name="search" /></div>
         <p>Nhập từ khóa hoặc chọn bộ lọc để tìm tin nhắn và tệp.</p>
-      </div> : invalidRange ? <div className="chat-search-empty"><p>Kiểm tra lại khoảng ngày đã chọn.</p></div> : <>
+      </div> : <>
         <p className="chat-search-count" role="status">{matches.length} kết quả</p>
         {matches.length ? <div className="chat-search-result-list">{matches.map((message) => {
           const person = getSender(message);
+          const sentAt = new Date(message.createdAt);
+          const hasSentDate = message.createdAt && !Number.isNaN(sentAt.getTime());
           return <button type="button" className="chat-search-result" key={message.id} onClick={() => onSelect(message.id)}>
             <Avatar contact={person} showPresence={false} />
-            <span><strong>{person.name}</strong><span>{message.text || message.name}</span>
-              <small>{[message.createdAt && new Date(message.createdAt).toLocaleDateString('vi-VN'), message.time].filter(Boolean).join(' · ')}</small>
+            <span className="chat-search-result-content">
+              <span className="chat-search-result-heading">
+                <strong>{person.name}</strong>
+                {hasSentDate && <time dateTime={dateKey(sentAt)}>{sentAt.toLocaleDateString('vi-VN')}</time>}
+              </span>
+              <span className="chat-search-result-excerpt">{messageExcerpt(message)}</span>
             </span>
           </button>;
         })}</div> : <div className="chat-search-empty"><p>Không tìm thấy kết quả phù hợp.</p></div>}

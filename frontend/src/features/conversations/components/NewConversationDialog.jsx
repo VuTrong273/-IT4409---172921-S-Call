@@ -1,51 +1,85 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { groupAvatarError, matchFriend, MIN_GROUP_MEMBERS } from '../chatModel.js';
 import { Avatar } from './ChatPrimitives.jsx';
+import ChatDialog from './ChatDialog.jsx';
+import ActionIcon from './ConversationActionIcon.jsx';
 
-export default function NewConversationDialog({ open, people, onClose, onCreateGroup }) {
-  const dialogRef = useRef(null);
-  const titleId = useId();
+export default function NewConversationDialog({ people, existingMembers = [], initialMemberId, onClose, onCreateGroup, onAddMembers }) {
+  const adding = Boolean(onAddMembers);
+  const initialFocus = useRef(null);
+  const fileRef = useRef(null);
+  const errorId = useId();
   const [name, setName] = useState('');
-  const [selected, setSelected] = useState([]);
-  const members = people.filter((person) => selected.includes(person.id));
-  const canCreate = name.trim() && members.length >= 2;
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(() => people.some((person) => person.id === initialMemberId) ? [initialMemberId] : []);
+  const [avatar, setAvatar] = useState(null);
+  const [avatarError, setAvatarError] = useState('');
+  const existingIds = new Set(existingMembers.map((person) => person.id));
+  const directory = new Map([...existingMembers, ...people].map((person) => [person.id, person]));
+  const sortedPeople = [...directory.values()].sort((first, second) => first.name.localeCompare(second.name, 'vi'));
+  const members = sortedPeople.filter((person) => !existingIds.has(person.id) && selected.includes(person.id));
+  const checkedCount = existingIds.size + members.length;
+  const search = query.trim().toLocaleLowerCase();
+  const visiblePeople = search ? sortedPeople.filter((person) => matchFriend(person, search)) : sortedPeople;
+  const canSubmit = members.length >= (adding ? 1 : MIN_GROUP_MEMBERS);
+  const avatarUrl = avatar?.url;
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (open && !dialog.open) {
-      setName('');
-      setSelected([]);
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+  useEffect(() => () => { if (avatarUrl) URL.revokeObjectURL(avatarUrl); }, [avatarUrl]);
 
-  function create(event) {
-    event.preventDefault();
-    if (canCreate) onCreateGroup(name, members);
+  function chooseAvatar(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const error = groupAvatarError(file);
+    setAvatarError(error);
+    if (!error) setAvatar({ file, url: URL.createObjectURL(file) });
   }
 
-  return <dialog ref={dialogRef} className="chat-dialog" aria-labelledby={titleId} onClose={onClose}
-    onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <header>
-      <h2 id={titleId}>Tạo nhóm trò chuyện</h2>
-      <button type="button" onClick={onClose} aria-label="Đóng">×</button>
-    </header>
-    <p>Đặt tên và chọn ít nhất hai người bạn để tạo nhóm.</p>
-    <form className="chat-group-form" onSubmit={create}>
-      <label>Tên nhóm<input value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} /></label>
+  function submit(event) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    if (adding) onAddMembers(members);
+    else onCreateGroup(name, members, avatar?.file);
+  }
+
+  return <ChatDialog title={adding ? 'Thêm thành viên' : 'Tạo nhóm trò chuyện'} onClose={onClose} initialFocus={initialFocus}>
+    <form className="chat-group-form" onSubmit={submit}>
+      {!adding && <div className="chat-group-identity">
+        <button type="button" className="chat-group-avatar-picker" onClick={() => fileRef.current?.click()}
+          aria-label={avatar ? 'Đổi ảnh nhóm' : 'Chọn ảnh nhóm'} title={avatar ? 'Đổi ảnh nhóm' : 'Chọn ảnh nhóm'}
+          aria-describedby={avatarError ? errorId : undefined}>
+          {avatarUrl ? <img key={avatarUrl} src={avatarUrl} alt="" onError={() => {
+            setAvatar(null);
+            setAvatarError('Không đọc được ảnh. Vui lòng chọn ảnh khác.');
+          }} /> : <ActionIcon name="camera" />}
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={chooseAvatar} />
+        <input ref={initialFocus} className="chat-group-name" aria-label="Tên nhóm" placeholder="Nhập tên nhóm…" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} />
+      </div>}
+      {avatarError && <p id={errorId} className="chat-group-avatar-error chat-compose-error" role="alert">{avatarError}</p>}
+      <div className="chat-panel-search-field" role="search">
+        <ActionIcon name="search" />
+        <input ref={adding ? initialFocus : undefined} type="search" aria-label="Tìm bạn bè trong danh sách thành viên" placeholder="Nhập tên bạn bè…" value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }} />
+      </div>
       <fieldset>
-        <legend>Thành viên ({members.length} đã chọn)</legend>
-        {people.length === 0 && <p>Chưa có bạn bè để thêm vào nhóm.</p>}
-        {people.map((person) => <label key={person.id} className="chat-member-choice">
-          <input type="checkbox" checked={selected.includes(person.id)} onChange={(event) => {
+        <legend>Thành viên ({checkedCount} đã chọn)</legend>
+        {visiblePeople.length === 0 && <p role="status">{people.length ? 'Không tìm thấy bạn bè phù hợp.' : 'Chưa có bạn bè để thêm vào nhóm.'}</p>}
+        {visiblePeople.map((person) => <label key={person.id} className="chat-member-choice">
+          <input type="checkbox" className="chat-circle-control" disabled={existingIds.has(person.id)}
+            checked={existingIds.has(person.id) || selected.includes(person.id)} onChange={(event) => {
             const checked = event.target.checked;
             setSelected((current) => checked ? [...current, person.id] : current.filter((id) => id !== person.id));
           }} />
           <Avatar contact={person} />{person.name}
+          {existingIds.has(person.id) && <small className="chat-member-status"><ActionIcon name="check" />Đã tham gia</small>}
         </label>)}
       </fieldset>
-      <button type="submit" className="chat-action-primary" disabled={!canCreate}>Tạo nhóm</button>
+      <div className="chat-dialog-actions">
+        <button type="button" className="chat-dialog-cancel" onClick={onClose}>Hủy</button>
+        <button type="submit" className="chat-action-primary" disabled={!canSubmit}>{adding ? 'Thêm' : 'Tạo nhóm'}</button>
+      </div>
     </form>
-  </dialog>;
+  </ChatDialog>;
 }

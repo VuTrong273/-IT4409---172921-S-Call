@@ -1,33 +1,84 @@
 import { useState } from 'react';
+import { getSession } from '../../../lib/session.js';
+import { isDemoSession } from '../../auth/demoAccount.js';
+import { createDemoChat } from '../../conversations/chatModel.js';
 
 // Local relationship state until the friends API is connected.
 // No request is sent to the server until the friends endpoints are implemented.
 export default function useFriends() {
-  const [directory, setDirectory] = useState([]);
+  const [directory, setDirectory] = useState(() => {
+    if (!isDemoSession(getSession())) return [];
+    const demoContacts = createDemoChat().people.filter((person) => person.type !== 'group');
+    return [...demoContacts,
+      { id: 'demo-trang', name: 'Thu Trang', username: 'thutrang' },
+      { id: 'demo-minhchau', name: 'Minh Châu', username: 'minhchau', relationship: 'request_received' },
+      { id: 'demo-khanhly', name: 'Khánh Ly', username: 'khanhly', relationship: 'request_sent' },
+      { id: 'demo-ducnam', name: 'Đức Nam', username: 'ducnam', relationship: 'none' },
+      { id: 'demo-baolong', name: 'Bảo Long', username: 'baolong', relationship: 'blocked' },
+    ].map((person) => ({
+      id: person.id,
+      displayName: person.name,
+      username: person.username,
+      email: person.username + '@scall.local',
+      bio: person.bio,
+      isOnline: person.isOnline,
+      relationship: person.relationship ?? 'friend',
+    }));
+  });
   const friends = directory.filter((user) => user.relationship === 'friend');
   const incoming = directory.filter((user) => user.relationship === 'request_received');
   const outgoing = directory.filter((user) => user.relationship === 'request_sent');
+  const blocked = directory.filter((user) => user.relationship === 'blocked');
 
   function changeRelationship(userId, expected, relationship) {
     setDirectory((current) => current.map((user) => user.id === userId && user.relationship === expected ? {
       ...user,
       relationship,
-      friendRequestId: relationship === 'request_sent' ? `local-request-${userId}` : undefined,
+      friendRequestId: undefined,
     } : user));
   }
   function searchUsers(query) {
     const search = query.trim().toLocaleLowerCase();
     if (search.length < 3 || search.length > 100) return [];
     return directory.filter((user) => user.relationship !== 'blocked' && (search.includes('@')
-      ? user.email.toLocaleLowerCase() === search
-      : user.username.toLocaleLowerCase().startsWith(search))).slice(0, 20);
+      ? user.email?.toLocaleLowerCase() === search
+      : user.username?.toLocaleLowerCase().startsWith(search))).slice(0, 20);
+  }
+
+  function sendRequest(person) {
+    setDirectory((current) => {
+      const existing = current.find((user) => user.id === person.id);
+      const request = { relationship: 'request_sent', friendRequestId: `local-request-${person.id}` };
+      if (!existing) return [...current, { ...person, displayName: person.displayName || person.name, ...request }];
+      if (existing.relationship !== 'none') return current;
+      return current.map((user) => user.id === person.id ? { ...user, ...request } : user);
+    });
+  }
+
+  function blockUser(person) {
+    setDirectory((current) => {
+      const user = current.find((entry) => entry.id === person.id);
+      if (user?.relationship === 'blocked') return current;
+      if (user) return current.map((entry) => entry.id === person.id
+        ? { ...entry, relationship: 'blocked', friendRequestId: undefined }
+        : entry);
+      return [...current, {
+        id: person.id, displayName: person.displayName || person.name, username: person.username,
+        avatarUrl: person.avatarUrl, bio: person.bio, relationship: 'blocked',
+      }];
+    });
   }
 
   return {
-    friends, incoming, outgoing, searchUsers,
-    sendRequest: (id) => changeRelationship(id, 'none', 'request_sent'),
+    friends, incoming, outgoing, blocked, searchUsers,
+    getUser: (id) => directory.find((user) => user.id === id),
+    isBlocked: (id) => directory.some((user) => user.id === id && user.relationship === 'blocked'),
+    sendRequest,
     acceptRequest: (id) => changeRelationship(id, 'request_received', 'friend'),
     rejectRequest: (id) => changeRelationship(id, 'request_received', 'none'),
     cancelRequest: (id) => changeRelationship(id, 'request_sent', 'none'),
+    removeFriend: (id) => changeRelationship(id, 'friend', 'none'),
+    blockUser,
+    unblockUser: (id) => changeRelationship(id, 'blocked', 'none'),
   };
 }
