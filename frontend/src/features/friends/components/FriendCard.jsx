@@ -1,32 +1,36 @@
 import { Avatar } from '../../conversations/components/ChatPrimitives.jsx';
+import FriendsRowMenu from './FriendsRowMenu.jsx';
 import FriendIcon from './FriendIcon.jsx';
 
-export default function FriendCard({ user, onMessage, onProfile, onSend, onAccept, onReject, onCancel }) {
+
+export default function FriendCard({ user, onMessage, onProfile, onRename, onSend, onAccept, onReject, onCancel, onUnblock }) {
   const received = user.relationship === 'request_received';
   const sent = user.relationship === 'request_sent';
   const friend = user.relationship === 'friend';
 
   return <article className="friends-card">
-    <div className="friends-card-person">
-      <button type="button" className="chat-profile-avatar-button" aria-label={`Xem hồ sơ ${user.displayName}`} aria-haspopup="dialog" onClick={() => onProfile(user)}>
-        <Avatar contact={{ ...user, isOnline: !!user.isOnline }} />
-      </button>
-      <div className="friends-card-copy">
-        <h3>{user.displayName}</h3>
-        {user.username && <p>@{user.username}</p>}
-        <span className={`friends-card-status ${friend && user.isOnline ? 'is-online' : ''}`}>
-          {user.relationship === 'blocked' ? 'Đã chặn' : friend ? (user.isOnline ? 'Đang hoạt động' : 'Chưa hoạt động') : received ? 'Muốn kết bạn với bạn' : sent ? 'Đang chờ phản hồi' : 'Chưa kết bạn'}
-        </span>
-      </div>
-    </div>
+    <button type="button" className="friends-card-person" aria-label={friend ? `Nhắn tin với ${user.displayName}` : `Xem hồ sơ ${user.displayName}`}
+      aria-haspopup={friend ? undefined : 'dialog'} onClick={() => (friend ? onMessage : onProfile)(user)}>
+      <Avatar contact={user} showPresence={friend} />
+      <span className="friends-card-copy">
+        <strong>{user.nickname || user.displayName}</strong>
+        {user.username && <span className="friends-card-username">@{user.username}</span>}
+      </span>
+    </button>
     <div className="friends-card-actions">
-      {friend && <button type="button" className="friends-button friends-button-soft" onClick={() => onMessage(user)}><FriendIcon name="message" />Nhắn tin<span className="friends-sr-only"> với {user.displayName}</span></button>}
+      {friend && <FriendsRowMenu name={user.displayName} actions={[
+        ['person', 'Xem thông tin', () => onProfile(user)],
+        ['pencil', 'Đổi biệt danh', () => onRename(user)],
+        ['block', 'Chặn người này', () => onProfile(user, 'block')],
+        ['trash', 'Xóa kết bạn', () => onProfile(user, 'remove')],
+      ]} />}
       {received && <>
         <button type="button" className="friends-button friends-button-primary" onClick={() => onAccept(user)}><FriendIcon name="check" />Chấp nhận<span className="friends-sr-only"> lời mời từ {user.displayName}</span></button>
         <button type="button" className="friends-button friends-button-quiet" onClick={() => onReject(user)}>Từ chối<span className="friends-sr-only"> lời mời từ {user.displayName}</span></button>
       </>}
       {sent && <button type="button" className="friends-button friends-button-quiet" onClick={() => onCancel(user)}>Hủy lời mời<span className="friends-sr-only"> tới {user.displayName}</span></button>}
       {user.relationship === 'none' && <button type="button" className="friends-button friends-button-primary" onClick={() => onSend(user)}><FriendIcon name="plus" />Kết bạn<span className="friends-sr-only"> với {user.displayName}</span></button>}
+      {user.relationship === 'blocked' && <button type="button" className="friends-button friends-button-quiet" onClick={onUnblock}>Bỏ chặn<span className="friends-sr-only"> {user.displayName}</span></button>}
     </div>
   </article>;
 }

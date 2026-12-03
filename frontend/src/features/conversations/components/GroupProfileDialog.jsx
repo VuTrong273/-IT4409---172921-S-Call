@@ -4,7 +4,7 @@ import ChatDialog from './ChatDialog.jsx';
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 
-export default function GroupProfileDialog({ group, profile, history, onClose, onPanelAction, onAvatar, onMemberProfile, onImage }) {
+export default function GroupProfileDialog({ group, profile, history, onClose, onMessage, onPanelAction, onAvatar, onMemberProfile, onImage }) {
   const fileInput = useRef(null);
   const [avatarError, setAvatarError] = useState('');
   const name = group.nickname || group.name;
@@ -38,7 +38,7 @@ export default function GroupProfileDialog({ group, profile, history, onClose, o
       </div>
       {avatarError && <p className="chat-compose-error" role="alert">{avatarError}</p>}
       <div className="chat-contact-profile-actions">
-        <button type="button" className="chat-contact-message" onClick={onClose}><ActionIcon name="message" />Nhắn tin</button>
+        <button type="button" className="chat-contact-message" onClick={onMessage}><ActionIcon name="message" />Nhắn tin</button>
       </div>
     </section>
     <section className="chat-contact-profile-section">

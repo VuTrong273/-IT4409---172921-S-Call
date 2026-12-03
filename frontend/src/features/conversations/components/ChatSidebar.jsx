@@ -3,7 +3,7 @@ import { WORKSPACE_PATHS } from '../../../app/workspaceRoutes.js';
 import { asset } from '../chatAssets.js';
 import { Avatar, Icon } from './ChatPrimitives.jsx';
 
-const navigation = [['chat', 'Tin nhắn'], ['friends', 'Bạn bè'], ['calls', 'Cuộc gọi']];
+const navigation = [['chat', 'Tin nhắn'], ['friends', 'Bạn bè']];
 
 export default function ChatSidebar({ tab, dark, onTabChange, onToggleTheme, profile }) {
   const location = useLocation();

@@ -72,6 +72,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const { preferences, updatePreference } = usePreferences();
   const [detailsRequested, setDetailsRequested] = useState(false);
   const [groupProfileId, setGroupProfileId] = useState(null);
+  const pendingGroupPanel = useRef(null);
   const [groupPanelRequest, setGroupPanelRequest] = useState(null);
   const [showPinList, setShowPinList] = useState(false);
   const pinListId = useId();
@@ -107,6 +108,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const requestSent = activeRelationship === 'request_sent';
   const requestReceived = activeRelationship === 'request_received';
   const isLocked = !!pins[chat.active?.id] && !unlocked[chat.active?.id];
+  const viewedGroup = chat.people.find((person) => person.id === groupProfileId && person.type === 'group');
+  const viewedGroupLocked = viewedGroup && pins[viewedGroup.id] && !unlocked[viewedGroup.id];
   const canShowPanel = tab === 'chat' && Boolean(chat.active) && !isLocked;
   const detailsOpen = canShowPanel && !searchOpen && detailsRequested;
   const pinnedMessages = chat.history.filter((message) => message.pinnedAt && !message.recalled)
@@ -152,7 +155,9 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setSearchOpen(false);
     setMessageSearch('');
     setJumpTarget(null);
-    setDetailsRequested(false);
+    setDetailsRequested(Boolean(pendingGroupPanel.current));
+    setGroupPanelRequest(pendingGroupPanel.current);
+    pendingGroupPanel.current = null;
     setShowPinList(false);
     setNewGroup(null);
     setImage(null);
@@ -199,10 +204,16 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     navigate({ pathname: WORKSPACE_PATHS.profile, search: location.search }, { state: { profileBackground: tab } });
   }
 
-  function openGroupPanel(action) {
+  function openGroupPanel(group, action) {
+    const request = { groupId: group.id, action };
+    if (tab !== 'chat') {
+      pendingGroupPanel.current = request;
+      selectConversation(group);
+      return;
+    }
     setGroupProfileId(null);
     closeSearch();
-    setGroupPanelRequest({ groupId: chat.active.id, action });
+    setGroupPanelRequest(request);
     setDetailsRequested(true);
   }
 
@@ -214,10 +225,23 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     const contact = friends.getUser(person.id);
     setViewedProfile({ ...person, ...contact, initialConfirmation });
   }
+  function renameFriend(person, nickname) {
+    friends.setNickname(person.id, nickname);
+    chat.updateConversation({ nickname }, person.id);
+  }
+
+  function updateActiveConversation(change) {
+    if (chat.active?.type !== 'group' && 'nickname' in change) {
+      renameFriend(chat.active, change.nickname);
+      return;
+    }
+    chat.updateConversation(change);
+  }
+
   function messageContact(person) {
     const existing = chat.people.find((entry) => entry.id === person.id);
     selectConversation(existing ?? {
-      id: person.id, name: person.displayName || person.name, avatar: person.avatar, avatarUrl: person.avatarUrl,
+      id: person.id, name: person.displayName || person.name, nickname: person.nickname, avatar: person.avatar, avatarUrl: person.avatarUrl,
       username: person.username, bio: person.bio, isOnline: !!person.isOnline,
     });
   }
@@ -401,7 +425,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     }
   }}>
     <ChatSidebar tab={tab} dark={dark} profile={profile} onTabChange={changeTab} onToggleTheme={() => setTheme(dark ? 'light' : 'dark')} />
-    {tab === 'settings' ? <SettingsWorkspace profile={profile} theme={theme} onThemeChange={setTheme} preferences={preferences} onPreferenceChange={updatePreference} /> : tab === 'friends' ? <FriendsWorkspace model={friends} onNotice={setNotice} onMessage={messageContact} onProfile={openProfile} /> : <>
+    {tab === 'settings' ? <SettingsWorkspace profile={profile} theme={theme} onThemeChange={setTheme} preferences={preferences} onPreferenceChange={updatePreference} /> : tab === 'friends' ? <FriendsWorkspace profileId={profile?.id} model={friends} groups={chat.people.filter((person) => person.type === 'group')} onOpenGroup={selectConversation} onGroupProfile={openProfile} onNotice={setNotice} onMessage={messageContact} onProfile={openProfile} onRename={renameFriend} /> : <>
     {tab === 'calls' ? <CallHistory history={calls.history} onRetry={(call) => startCall(call.person, call.type)} /> : <ConversationList profileId={profile?.id} historyFor={(id) => pins[id] && !unlocked[id] ? [] : chat.historyFor(id)} people={chat.people.map((person) => pins[person.id] ? { ...person, preview: 'Cuộc trò chuyện đã khóa' } : person)} activeId={chat.active?.id} tab={tab} filter={filter} archived={archived} contacts={contacts} pins={pins} onSelect={selectConversation} onAction={handleRowAction} onMute={muteConversation} onNewGroup={() => setNewGroup({})} onFilterChange={setFilter} onToggleArchive={() => setArchived((current) => !current)} />}
     <main className={`chat-main ${detailsOpen || (canShowPanel && searchOpen) ? 'chat-main-with-panel' : ''}`} aria-label={chat.active ? `Cuộc trò chuyện với ${chat.active.name}` : 'Tin nhắn'}>
       {tab === 'calls' ? <CallLauncher contacts={contacts} onCall={startCall} />
@@ -465,7 +489,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
         : !canSendInGroup ? <div className="chat-composer-wrap chat-blocked-composer"><p>Chỉ trưởng nhóm được gửi tin nhắn.</p></div>
         : <MessageComposer key={`composer-${chat.active.id}`} draft={chat.draft} onDraftChange={chat.setDraft} onSend={sendMessage} onImage={setImage} sendWithEnter={preferences.sendWithEnter}
           reply={replySource ? { id: replySource.id, sender: messageSender(replySource, chat.active), text: messageExcerpt(replySource) } : undefined} onCancelReply={() => setReplyToId(null)} />)}
-      {detailsOpen && <ConversationDetails groupPanelRequest={groupPanelRequest} setGroupPanelRequest={setGroupPanelRequest} profile={profile} getRelationship={(id) => friends.getUser(id)?.relationship} onConnect={connectWith} key={chat.active.id} active={chat.active} history={chat.history} contacts={contacts} hasPin={!!pins[chat.active.id]} onClose={() => setDetailsRequested(false)} onUpdate={chat.updateConversation} onToggleArchive={() => handleRowAction('archive', chat.active)} onToggleMute={toggleDetailsMute} onNewGroup={() => setNewGroup({ memberId: chat.active.type === 'group' ? undefined : chat.active.id })} onClearHistory={clearHistory} onLeaveGroup={leaveActiveGroup} onPin={requestPin} onImage={setImage} onProfile={openProfile} onOwnProfile={openOwnProfile} />}
+      {detailsOpen && <ConversationDetails groupPanelRequest={groupPanelRequest} setGroupPanelRequest={setGroupPanelRequest} profile={profile} getRelationship={(id) => friends.getUser(id)?.relationship} onConnect={connectWith} key={chat.active.id} active={chat.active} history={chat.history} contacts={contacts} hasPin={!!pins[chat.active.id]} onClose={() => setDetailsRequested(false)} onUpdate={updateActiveConversation} onToggleArchive={() => handleRowAction('archive', chat.active)} onToggleMute={toggleDetailsMute} onNewGroup={() => setNewGroup({ memberId: chat.active.type === 'group' ? undefined : chat.active.id })} onClearHistory={clearHistory} onLeaveGroup={leaveActiveGroup} onPin={requestPin} onImage={setImage} onProfile={openProfile} onOwnProfile={openOwnProfile} />}
       {canShowPanel && searchOpen && <ConversationSearch key={chat.active.id} active={chat.active} history={chat.history} profile={profile} query={messageSearch} onQuery={setMessageSearch} onClose={closeSearch} onSelect={selectSearchResult} />}
       </> : <div className="chat-conversation-start"><h2>Chọn một cuộc trò chuyện</h2><p>Chọn một người bạn để bắt đầu nhắn tin.</p></div>}
     </main>
@@ -476,9 +500,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       if (profileBackground) navigate(-1);
       else navigate(WORKSPACE_PATHS.chat, { replace: true });
     }} />}
-    {canShowPanel && chat.active.type === 'group' && groupProfileId === chat.active.id && <GroupProfileDialog
-      group={chat.active} profile={profile} history={chat.history} onAvatar={chat.updateGroupAvatar}
-      onClose={() => setGroupProfileId(null)} onPanelAction={openGroupPanel}
+    {viewedGroup && (tab === 'friends' || canShowPanel) && <GroupProfileDialog key={viewedGroup.id}
+      group={viewedGroup} profile={profile} history={viewedGroupLocked ? [] : chat.historyFor(viewedGroup.id)}
+      onAvatar={(file) => chat.updateGroupAvatar(file, viewedGroup.id)}
+      onClose={() => setGroupProfileId(null)} onMessage={() => {
+        if (tab === 'chat' && chat.active?.id === viewedGroup.id) setGroupProfileId(null);
+        else selectConversation(viewedGroup);
+      }} onPanelAction={(action) => openGroupPanel(viewedGroup, action)}
       onMemberProfile={(member) => {
         setGroupProfileId(null);
         if (member.id === profile?.id) openOwnProfile();

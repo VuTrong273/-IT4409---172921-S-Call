@@ -221,10 +221,10 @@ export default function useConversations(friends) {
       return false;
     });
   }
-  function updateGroupAvatar(file) {
+  function updateGroupAvatar(file, groupId = activeId) {
     const error = groupAvatarError(file);
     if (error) return error;
-    updateConversation({ avatarUrl: registerObjectUrl(file) });
+    updateConversation({ avatarUrl: registerObjectUrl(file) }, groupId);
     return '';
   }
   return { people: orderedPeople, active, history, historyFor, draft, selectConversation, setDraft, sendMessage, forwardMessage, reactToMessage, pinMessage, deleteMessage, updateConversation, recallMessage, recordCall, createGroup, leaveGroup, updateGroupAvatar, clearHistory, restoreHistory, discardHistory };

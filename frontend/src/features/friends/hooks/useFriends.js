@@ -39,10 +39,16 @@ export default function useFriends() {
   }
   function searchUsers(query) {
     const search = query.trim().toLocaleLowerCase();
-    if (search.length < 3 || search.length > 100) return [];
-    return directory.filter((user) => user.relationship !== 'blocked' && (search.includes('@')
-      ? user.email?.toLocaleLowerCase() === search
-      : user.username?.toLocaleLowerCase().startsWith(search))).slice(0, 20);
+    if (!search || search.length > 100) return [];
+    const username = search.replace(/^@(?=.)/, '');
+    return directory.filter((user) => user.relationship !== 'blocked' && (
+      user.username?.toLocaleLowerCase().includes(username)
+      || user.email?.toLocaleLowerCase().includes(search)
+    )).slice(0, 20);
+  }
+
+  function setNickname(userId, nickname) {
+    setDirectory((current) => current.map((user) => user.id === userId ? { ...user, nickname } : user));
   }
 
   function sendRequest(person) {
@@ -70,7 +76,7 @@ export default function useFriends() {
   }
 
   return {
-    friends, incoming, outgoing, blocked, searchUsers,
+    friends, incoming, outgoing, blocked, searchUsers, setNickname,
     getUser: (id) => directory.find((user) => user.id === id),
     isBlocked: (id) => directory.some((user) => user.id === id && user.relationship === 'blocked'),
     sendRequest,

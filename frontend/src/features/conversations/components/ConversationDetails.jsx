@@ -3,6 +3,7 @@ import { Avatar } from './ChatPrimitives.jsx';
 import { canUseGroupPermission, formatFileSize, GROUP_MEMBER_PERMISSIONS, isGroupLeader, matchFriend, nextGroupLeader, sharedMessageLinks } from '../chatModel.js';
 import ActionIcon from './ConversationActionIcon.jsx';
 import ChatDialog from './ChatDialog.jsx';
+import ConversationNameDialog from './ConversationNameDialog.jsx';
 import NewConversationDialog from './NewConversationDialog.jsx';
 
 function QuickAction({ icon, children, ...props }) {
@@ -53,7 +54,6 @@ const permissionLabels = {
 };
 
 export default function ConversationDetails({ active, history, contacts, profile, hasPin, onClose, onUpdate, onToggleArchive, onToggleMute, onPin, onImage, onNewGroup, onClearHistory, onProfile, onOwnProfile, onLeaveGroup, getRelationship, onConnect, groupPanelRequest, setGroupPanelRequest }) {
-  const nameInput = useRef(null);
   const clearCancel = useRef(null);
   const memberToggle = useRef(null);
   const manageToggle = useRef(null);
@@ -66,7 +66,6 @@ export default function ConversationDetails({ active, history, contacts, profile
   const membersOpen = panelView === 'members';
   const managementOpen = panelView === 'manage';
   const [memberQuery, setMemberQuery] = useState('');
-  const [name, setName] = useState(active.name);
   const [allImages, setAllImages] = useState(false);
   const links = sharedMessageLinks(history);
   const images = history.filter((message) => message.kind === 'image' && message.url && !message.recalled);
@@ -104,10 +103,9 @@ export default function ConversationDetails({ active, history, contacts, profile
         imagesSection.current.querySelector('summary')?.focus();
       });
     } else {
-      if (action === 'name') setName(active.name);
       setDialog(action);
     }
-  }, [groupPanelRequest, active.id, active.name, setGroupPanelRequest]);
+  }, [groupPanelRequest, active.id, setGroupPanelRequest]);
 
   function showMembers() {
     setDialog(null);
@@ -127,18 +125,6 @@ export default function ConversationDetails({ active, history, contacts, profile
     setPanelView('manage');
     panelScroll.current.scrollTop = 0;
     requestAnimationFrame(() => memberBack.current?.focus());
-  }
-  function openNameEditor() {
-    setName(isGroup ? active.name : active.nickname || '');
-    setDialog('name');
-  }
-
-  function saveName(event) {
-    event.preventDefault();
-    const value = name.trim();
-    if (isGroup && !value) return;
-    onUpdate(isGroup ? { name: value, nickname: '' } : { nickname: value });
-    setDialog(null);
   }
   const managementTitle = 'Quản lý nhóm';
   const panelTitle = managementOpen ? managementTitle : membersOpen ? 'Thành viên' : title;
@@ -166,7 +152,7 @@ export default function ConversationDetails({ active, history, contacts, profile
       )}
       <div className="chat-details-name">
         <h2>{active.nickname || active.name}</h2>
-        {canEditGroup && <button type="button" className="chat-icon-button" title={isGroup ? 'Đổi tên nhóm' : 'Chỉnh sửa biệt danh'} aria-label={isGroup ? 'Đổi tên nhóm' : 'Chỉnh sửa biệt danh'} aria-haspopup="dialog" onClick={openNameEditor}>
+        {canEditGroup && <button type="button" className="chat-icon-button" title={isGroup ? 'Đổi tên nhóm' : 'Chỉnh sửa biệt danh'} aria-label={isGroup ? 'Đổi tên nhóm' : 'Chỉnh sửa biệt danh'} aria-haspopup="dialog" onClick={() => setDialog('name')}>
           <ActionIcon name="pencil" />
         </button>}
       </div>
@@ -273,15 +259,11 @@ export default function ConversationDetails({ active, history, contacts, profile
         onUpdate({ members: [...members, ...selected] });
         setDialog(null);
       }} />}
-    {dialog === 'name' && <ChatDialog title={isGroup ? 'Tên nhóm' : 'Biệt danh'} onClose={() => setDialog(null)} initialFocus={nameInput}>
-      <form className="chat-group-form" onSubmit={saveName}>
-        <input ref={nameInput} aria-label={isGroup ? 'Tên nhóm' : 'Biệt danh'} value={name} onChange={(event) => setName(event.target.value)} maxLength={100} placeholder={active.name} />
-        <div className="chat-dialog-actions">
-          <button type="button" onClick={() => setDialog(null)}>Hủy</button>
-          <button type="submit" className="chat-action-primary" disabled={isGroup && !name.trim()}>Lưu</button>
-        </div>
-      </form>
-    </ChatDialog>}
+    {dialog === 'name' && <ConversationNameDialog name={active.name} nickname={active.nickname} isGroup={isGroup}
+      onClose={() => setDialog(null)} onSave={(value) => {
+        onUpdate(isGroup ? { name: value, nickname: '' } : { nickname: value });
+        setDialog(null);
+      }} />}
     {dialog === 'clear' && <ChatDialog title="Xóa lịch sử trò chuyện" onClose={() => setDialog(null)} initialFocus={clearCancel} describedBy="chat-clear-description">
       <p id="chat-clear-description">Bạn sẽ không còn thấy tin nhắn và tệp đã chia sẻ trong cuộc trò chuyện này.</p>
       <div className="chat-dialog-actions">
