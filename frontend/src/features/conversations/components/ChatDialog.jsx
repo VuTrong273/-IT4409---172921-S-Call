@@ -1,3 +1,4 @@
+import { translateWorkspace as t } from '../workspaceLanguage.js';
 import { useEffect, useId, useRef } from 'react';
 import ActionIcon from './ConversationActionIcon.jsx';
 
@@ -16,9 +17,9 @@ export default function ChatDialog({ title, className = '', onClose, onCancel, o
     aria-describedby={describedBy} onClose={onClose} onCancel={onCancel}
     onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}>
     <header className="chat-dialog-heading">
-      {onBack && <button type="button" className="profile-back" aria-label="Quay lại hồ sơ" onClick={onBack}><ActionIcon name="chevron" /></button>}
+      {onBack && <button type="button" className="profile-back" aria-label={t("Quay lại hồ sơ")} onClick={onBack}><ActionIcon name="chevron" /></button>}
       <h2 id={titleId}>{title}</h2>
-      <button ref={closeRef} type="button" aria-label="Đóng hộp thoại" onClick={() => dialogRef.current.close()}>×</button>
+      <button ref={closeRef} type="button" aria-label={t("Đóng hộp thoại")} onClick={() => dialogRef.current.close()}>×</button>
     </header>
     {children}
   </dialog>;

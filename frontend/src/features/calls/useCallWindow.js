@@ -1,15 +1,21 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useLanguage } from '../../app/useLanguage.js';
+import { translateWorkspace as t } from '../conversations/workspaceLanguage.js';
 import { callContactName } from './callModel.js';
 
 export default function useCallWindow(call, { finish, dismiss }) {
+  const { language } = useLanguage();
   const windowRef = useRef(null);
   const [container, setContainer] = useState(null);
   const isOpen = Boolean(call);
   const contactName = call ? callContactName(call.person) : '';
 
   useEffect(() => {
-    if (container && contactName) container.ownerDocument.title = `S-Call – ${contactName}`;
-  }, [container, contactName]);
+    if (!container) return;
+    const popupDocument = container.ownerDocument;
+    popupDocument.documentElement.lang = language;
+    popupDocument.title = contactName ? `S-Call – ${contactName}` : t("Cuộc gọi S-Call");
+  }, [container, contactName, language]);
 
   const handleClosed = useEffectEvent(() => {
     windowRef.current = null;
@@ -33,8 +39,8 @@ export default function useCallWindow(call, { finish, dismiss }) {
     if (!popup || popup.closed) return;
 
     const popupDocument = popup.document;
-    popupDocument.title = 'Cuộc gọi S-Call';
-    popupDocument.documentElement.lang = 'vi';
+    popupDocument.title = t("Cuộc gọi S-Call");
+    popupDocument.documentElement.lang = language;
     const base = popupDocument.createElement('base');
     base.href = document.baseURI;
     popupDocument.head.append(base);

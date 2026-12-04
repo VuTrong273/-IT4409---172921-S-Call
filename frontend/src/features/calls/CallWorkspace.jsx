@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar, Icon, IconButton } from '../conversations/components/ChatPrimitives.jsx';
+import { translateWorkspace as t } from '../conversations/workspaceLanguage.js';
 import { callContactName, callResultLabel, callTypeLabel, formatCallDuration } from './callModel.js';
 import useCallMedia from './useCallMedia.js';
 import './CallWorkspace.css';
@@ -40,7 +41,7 @@ function CallDialog({ call, theme, onClose, children }) {
     dialogRef.current.showModal();
   }, []);
 
-  return <dialog ref={dialogRef} className="call-popup" data-call-theme={theme} aria-label="Cửa sổ cuộc gọi"
+  return <dialog ref={dialogRef} className="call-popup" data-call-theme={theme} aria-label={t("Cửa sổ cuộc gọi")}
     onCancel={(event) => {
       event.preventDefault();
       if (call.phase === 'ended') onClose();
@@ -64,36 +65,36 @@ function CallStage({ call, theme, profile, onAccept, onFinish, onToggle, onBack,
   const incoming = ringing && call.direction === 'incoming';
   const video = call.type === 'video' || (active && Boolean(camera));
   const duration = formatCallDuration(Math.max(0, Math.floor((now - call.connectedAt) / 1000)) || 0);
-  return <section className="call-stage" data-call-theme={theme} aria-label="Cuộc gọi">
-    {incoming && <header className="call-stage-header"><h1>Cuộc gọi đến</h1></header>}
+  return <section className="call-stage" data-call-theme={theme} aria-label={t("Cuộc gọi")}>
+    {incoming && <header className="call-stage-header"><h1>{t("Cuộc gọi đến")}</h1></header>}
     <div className={`call-stage-body ${active && (video || screen) ? 'call-stage-video' : ''} ${active && screen ? 'call-stage-sharing' : ''}`}>
       <div className="call-person">
         {!(active && screen) && <Avatar contact={call.person} showPresence={false} />}
         <h2>{callContactName(call.person)}</h2>
-        {!incoming && <p role="status">{ringing ? 'Đang đổ chuông…' : active ? 'Đang gọi' : callResultLabel(call)}</p>}
+        {!incoming && <p role="status">{ringing ? t("Đang đổ chuông…") : active ? t("Đang gọi") : callResultLabel(call)}</p>}
         {active && <time>{duration}</time>}
       </div>
-      {active && screen && <CallMediaVideo stream={screen} className="call-shared-screen" label="Màn hình đang chia sẻ" />}
+      {active && screen && <CallMediaVideo stream={screen} className="call-shared-screen" label={t("Màn hình đang chia sẻ")} />}
       {video && active && <div className="call-self">
-        {camera ? <CallMediaVideo stream={camera} className="call-camera-feed" label="Camera của bạn" /> : <Avatar contact={profile} showPresence={false} />}
-        <span>{camera ? 'Camera của bạn' : 'Camera đã tắt'}</span>
+        {camera ? <CallMediaVideo stream={camera} className="call-camera-feed" label={t("Camera của bạn")} /> : <Avatar contact={profile} showPresence={false} />}
+        <span>{camera ? t("Camera của bạn") : t("Camera đã tắt")}</span>
       </div>}
     </div>
     <footer className="call-stage-footer">
       {(ringing || active) && <div className="call-controls call-controls-live">
-        <CallControl icon="share" className="call-share-control" label={screen ? 'Dừng chia sẻ' : 'Chia sẻ màn hình'} tone={screen ? 'primary' : undefined} disabled={!active || (pending && !screen)} onClick={(event) => toggle('screen', event)} />
+        <CallControl icon="share" className="call-share-control" label={screen ? t("Dừng chia sẻ") : t("Chia sẻ màn hình")} tone={screen ? 'primary' : undefined} disabled={!active || (pending && !screen)} onClick={(event) => toggle('screen', event)} />
         <div className="call-actions call-controls-center">
-          <CallControl icon="camera" off={!camera} label={camera ? 'Tắt camera' : 'Bật camera'} disabled={!active || (pending && !camera)} onClick={(event) => toggle('camera', event)} />
-          <CallControl icon="hangup" label={active ? 'Kết thúc' : incoming ? 'Từ chối' : 'Hủy cuộc gọi'} tone="danger" onClick={() => onFinish(active ? 'completed' : incoming ? 'declined' : 'cancelled')} />
-          <CallControl icon="mic" off={!call.mic} label={call.mic ? 'Tắt mic' : 'Bật mic'} disabled={!active} onClick={() => onToggle('mic')} />
+          <CallControl icon="camera" off={!camera} label={camera ? t("Tắt camera") : t("Bật camera")} disabled={!active || (pending && !camera)} onClick={(event) => toggle('camera', event)} />
+          <CallControl icon="hangup" label={active ? t("Kết thúc") : incoming ? t("Từ chối") : t("Hủy cuộc gọi")} tone="danger" onClick={() => onFinish(active ? 'completed' : incoming ? 'declined' : 'cancelled')} />
+          <CallControl icon="mic" off={!call.mic} label={call.mic ? t("Tắt mic") : t("Bật mic")} disabled={!active} onClick={() => onToggle('mic')} />
         </div>
-        {incoming && <CallControl icon="phone" className="call-answer-control" label="Nghe máy" tone="primary" onClick={() => onAccept()} />}
+        {incoming && <CallControl icon="phone" className="call-answer-control" label={t("Nghe máy")} tone="primary" onClick={() => onAccept()} />}
       </div>}
       {call.phase === 'ended' && <div className="call-actions call-controls">
-        <CallControl icon="close" label="Đóng cửa sổ cuộc gọi" onClick={onBack} />
-        <CallControl icon="phone" label="Gọi lại" tone="primary" onClick={onRetry} />
+        <CallControl icon="close" label={t("Đóng cửa sổ cuộc gọi")} onClick={onBack} />
+        <CallControl icon="phone" label={t("Gọi lại")} tone="primary" onClick={onRetry} />
       </div>}
-      {active && error && <p className="call-media-error" role="alert">{error}</p>}
+      {active && error && <p className="call-media-error" role="alert">{t(error)}</p>}
     </footer>
   </section>;
 }

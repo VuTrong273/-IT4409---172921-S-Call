@@ -1,3 +1,4 @@
+import { translateWorkspace as t } from '../workspaceLanguage.js';
 import { useId, useRef, useState } from 'react';
 import ChatDialog from './ChatDialog.jsx';
 
@@ -22,10 +23,10 @@ export default function ConversationPin({ action, onClose, onSubmit }) {
     }
   }
 
-  return <ChatDialog title={titles[action]} onClose={onClose} initialFocus={inputRef}>
+  return <ChatDialog title={t(titles[action])} onClose={onClose} initialFocus={inputRef}>
     <form className="chat-pin-form" onSubmit={submit}>
       <div className="chat-pin-field">
-        <label htmlFor={inputId}>Nhập 4 chữ số</label>
+        <label htmlFor={inputId}>{t("Nhập 4 chữ số")}</label>
         <div className="chat-pin-entry">
           <input id={inputId} ref={inputRef} className="chat-pin-input" type="password" inputMode="numeric" autoComplete="off"
             value={pin} aria-describedby={error ? errorId : undefined} aria-invalid={Boolean(error)}
@@ -40,8 +41,8 @@ export default function ConversationPin({ action, onClose, onSubmit }) {
       </div>
       {error && <p id={errorId} className="chat-pin-error" role="alert">{error}</p>}
       <div className="chat-dialog-actions">
-        <button type="button" className="chat-dialog-cancel" onClick={onClose}>Hủy</button>
-        <button type="submit" className="chat-action-primary" disabled={pin.length !== 4}>{submitLabels[action]}</button>
+        <button type="button" className="chat-dialog-cancel" onClick={onClose}>{t("Hủy")}</button>
+        <button type="submit" className="chat-action-primary" disabled={pin.length !== 4}>{t(submitLabels[action])}</button>
       </div>
     </form>
   </ChatDialog>;

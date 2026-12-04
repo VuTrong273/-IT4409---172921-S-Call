@@ -1,3 +1,4 @@
+import { translateWorkspace as t, workspaceLocale } from '../conversations/workspaceLanguage.js';
 import FriendsSearchBar from './components/FriendsSearchBar.jsx';
 import { useEffect, useRef, useState } from 'react';
 import FriendCard from './components/FriendCard.jsx';
@@ -55,7 +56,7 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
   const isGroups = view === 'groups';
   const canSort = view === 'all' || isGroups;
   const sortOrder = sortOrders[view] ?? 'asc';
-  const title = headings[view];
+  const title = t(headings[view]);
   const collections = { all: model.friends, groups, incoming: model.incoming, outgoing: model.outgoing, blocked: model.blocked };
   const keyword = query.trim();
   const idleSearch = isSearch && !keyword;
@@ -66,7 +67,7 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
   )).sort((a, b) => {
     const first = a.nickname || a.displayName || a.name;
     const second = b.nickname || b.displayName || b.name;
-    return sortOrder === 'desc' ? second.localeCompare(first, 'vi') : first.localeCompare(second, 'vi');
+    return sortOrder === 'desc' ? second.localeCompare(first, workspaceLocale()) : first.localeCompare(second, workspaceLocale());
   });
   const sections = new Map();
   for (const user of matches) {
@@ -95,40 +96,40 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
 
   function send(user) {
     model.sendRequest(user);
-    onNotice(`Đã gửi lời mời kết bạn đến ${user.displayName}.`);
+    onNotice(t("Đã gửi lời mời kết bạn đến {#}.", user.displayName), 'userPlus');
   }
   function accept(user) {
     model.acceptRequest(user.id);
-    onNotice(`Bạn và ${user.displayName} đã là bạn bè.`);
+    onNotice(t("Bạn và {#} đã là bạn bè.", user.displayName), 'check');
   }
   function reject(user) {
     model.rejectRequest(user.id);
-    onNotice(`Đã từ chối lời mời từ ${user.displayName}.`);
+    onNotice(t("Đã từ chối lời mời từ {#}.", user.displayName), 'person');
   }
   function cancel(user) {
     model.cancelRequest(user.id);
-    onNotice(`Đã hủy lời mời gửi đến ${user.displayName}.`);
+    onNotice(t("Đã hủy lời mời gửi đến {#}.", user.displayName), 'recall');
   }
 
   let emptyTitle;
   let emptyDescription;
   if (isSearch) {
-    emptyTitle = 'Không tìm thấy người dùng';
-    emptyDescription = 'Thử tên đăng nhập hoặc email khác.';
+    emptyTitle = t("Không tìm thấy người dùng");
+    emptyDescription = t("Thử tên đăng nhập hoặc email khác.");
   } else if (query) {
-    emptyTitle = 'Không tìm thấy kết quả phù hợp';
-    emptyDescription = 'Thử một tên khác hoặc xóa nội dung tìm kiếm.';
+    emptyTitle = t("Không tìm thấy kết quả phù hợp");
+    emptyDescription = t("Thử một tên khác hoặc xóa nội dung tìm kiếm.");
   } else {
     [emptyTitle, emptyDescription] = emptyStates[view];
   }
 
-  return <section className="friends-workspace" aria-label="Quản lý bạn bè">
+  return <section className="friends-workspace" aria-label={t("Quản lý bạn bè")}>
     <aside className="friends-navigation">
-      <header className="friends-navigation-heading"><h1>Bạn bè</h1></header>
+      <header className="friends-navigation-heading"><h1>{t("Bạn bè")}</h1></header>
       <div className="friends-navigation-body">
-        <nav className="friends-tabs" aria-label="Các mục bạn bè">
+        <nav className="friends-tabs" aria-label={t("Các mục bạn bè")}>
           {views.map((item) => <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} className={`friends-tab ${view === item.id ? 'is-selected' : ''}`} onClick={() => changeView(item.id)}>
-            <FriendIcon name={item.icon} /><span>{item.label}</span>
+            <FriendIcon name={item.icon} /><span>{t(item.label)}</span>
             {counts[item.id] !== undefined && <span className="friends-tab-count">{counts[item.id]}</span>}
           </button>)}
         </nav>
@@ -140,11 +141,11 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
         <div className="friends-content">
           <div className="friends-list-toolbar">
             <FriendsSearchBar
-              value={query} inputRef={searchRef} discover={isSearch} placeholder={isGroups ? 'Tìm theo tên nhóm' : undefined}
+              value={query} inputRef={searchRef} discover={isSearch} placeholder={isGroups ? t("Tìm theo tên nhóm") : undefined}
               onChange={setQuery}
               onClear={() => { setQuery(''); searchRef.current?.focus(); }}
             />
-            {canSort && <FriendsRowMenu triggerClass="friends-sort-control" triggerLabel={sortOrder === 'asc' ? 'Sắp xếp A–Z' : 'Sắp xếp Z–A'}
+            {canSort && <FriendsRowMenu triggerClass="friends-sort-control" triggerLabel={sortOrder === 'asc' ? t("Sắp xếp A–Z") : t("Sắp xếp Z–A")}
               actions={[
                 [null, 'A–Z', () => setSortOrders((current) => ({ ...current, [view]: 'asc' })), sortOrder === 'asc'],
                 [null, 'Z–A', () => setSortOrders((current) => ({ ...current, [view]: 'desc' })), sortOrder === 'desc'],
@@ -153,9 +154,9 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
               <span aria-hidden="true">{sortOrder === 'asc' ? 'A–Z' : 'Z–A'}</span>
             </FriendsRowMenu>}
           </div>
-          {idleSearch && <h3 className="friends-results-count">Tìm kiếm gần đây</h3>}
-          {idleSearch && matches.length === 0 && <p className="friends-recent-empty">Chưa có tìm kiếm gần đây.</p>}
-          {!idleSearch && <p className="friends-results-count" role="status">{matches.length} {isSearch ? 'kết quả' : isGroups ? 'nhóm' : view === 'all' ? 'bạn bè' : view === 'blocked' ? 'tài khoản đã chặn' : 'lời mời'}{isSearch ? ` cho “${keyword}”` : ''}</p>}
+          {idleSearch && <h3 className="friends-results-count">{t("Tìm kiếm gần đây")}</h3>}
+          {idleSearch && matches.length === 0 && <p className="friends-recent-empty">{t("Chưa có tìm kiếm gần đây.")}</p>}
+          {!idleSearch && <p className="friends-results-count" role="status">{matches.length} {isSearch ? t("kết quả") : isGroups ? t("nhóm") : view === 'all' ? t("bạn bè") : view === 'blocked' ? t("tài khoản đã chặn") : t("lời mời")}{isSearch && <> {t("cho “{#}”", keyword)}</>}</p>}
           {matches.length > 0 ? [...sections].map(([label, users]) => <section className="friends-user-section" key={label}>
             {label && <h3>{label}</h3>}
             <div className="friends-user-list">
@@ -164,12 +165,12 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
                   <Avatar contact={user} showPresence={false} />
                   <span className="friends-card-copy">
                     <strong>{user.nickname || user.name}</strong>
-                    <span className="friends-card-username">{(user.members?.length ?? 0) + 1} thành viên</span>
+                    <span className="friends-card-username">{(user.members?.length ?? 0) + 1}{t(" thành viên")}</span>
                   </span>
                 </button>
                 <div className="friends-card-actions">
                   <FriendsRowMenu name={user.nickname || user.name} actions={[
-                    ['users', 'Xem thông tin nhóm', () => onGroupProfile(user)],
+                    ['users', t("Xem thông tin nhóm"), () => onGroupProfile(user)],
                   ]} />
                 </div>
               </article> : <FriendCard key={user.id} user={user} onMessage={(person) => { rememberUser(person); onMessage(person); }}
@@ -178,8 +179,8 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
             </div>
           </section>) : !idleSearch && <div className="friends-empty-state">
             <span className="friends-empty-icon"><FriendIcon name={isSearch ? 'search' : view === 'all' ? 'users' : view} /></span>
-            <h3>{emptyTitle}</h3><p>{emptyDescription}</p>
-            {view === 'all' && !query && <button type="button" className="friends-button friends-button-primary" onClick={() => changeView('search')}>Tìm bạn</button>}
+            <h3>{t(emptyTitle)}</h3><p>{t(emptyDescription)}</p>
+            {view === 'all' && !query && <button type="button" className="friends-button friends-button-primary" onClick={() => changeView('search')}>{t("Tìm bạn")}</button>}
           </div>}
         </div>
       </div>

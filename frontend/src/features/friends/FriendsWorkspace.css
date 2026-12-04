@@ -1,4 +1,4 @@
-.chat-workspace.friends-active { grid-template-columns: 72px minmax(0, 1fr); }
+.chat-workspace.friends-active { grid-template-columns: var(--chat-rail-width) minmax(0, 1fr); }
 .friends-workspace { display: grid; grid-template-columns: var(--chat-sidebar-width) minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .friends-icon { flex-shrink: 0; }
 .friends-navigation { display: flex; min-height: 0; flex-direction: column; border-right: 1px solid var(--chat-border); background: var(--chat-panel); }
@@ -47,8 +47,7 @@
 .friends-recent-empty { color: var(--chat-muted); font-size: 13px; }
 .friends-user-section + .friends-user-section { margin-top: 16px; }
 .friends-user-section > h3 { margin: 0 0 6px 4px; color: var(--chat-muted); font-size: 13px; font-weight: 650; }
-.friends-user-list { border: 1px solid var(--chat-border); border-radius: 12px; background: var(--chat-card); }
-.friends-card { display: flex; min-width: 0; min-height: 68px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px; }
+.friends-card { display: flex; min-width: 0; min-height: var(--directory-row-min-height); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: var(--directory-row-padding); }
 .friends-card:is(:hover, :has(.friends-card-menu:popover-open)) { background: var(--chat-soft); }
 .friends-card:first-child { border-start-start-radius: 11px; border-start-end-radius: 11px; }
 .friends-card:last-child { border-end-start-radius: 11px; border-end-end-radius: 11px; }
@@ -59,6 +58,7 @@
 .friends-card-copy strong { font-size: 14px; font-weight: 600; }
 .friends-card-username { color: var(--chat-muted); font-size: 12px; }
 .friends-card-actions { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.friends-request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
 .friends-card-menu { width: min(190px, calc(100vw - 16px)); }
 .friends-card-menu-toggle:hover, .friends-card-actions:has(.friends-card-menu:popover-open) .friends-card-menu-toggle {
   background: color-mix(in srgb, var(--chat-soft) 84%, var(--chat-accent));
@@ -70,13 +70,10 @@
 .friends-empty-state p { max-width: 340px; margin: 0; color: var(--chat-muted); font-size: 13px; line-height: 1.7; }
 .friends-empty-state button { margin-top: 20px; }
 .friends-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-@media (min-width: 1600px) { .chat-workspace.friends-active { grid-template-columns: 76px minmax(0, 1fr); } }
 @media (max-width: 1199px) {
-  .chat-workspace.friends-active { grid-template-columns: 68px minmax(0, 1fr); }
   .friends-content { padding: 22px; }
 }
 @media (max-width: 767px) {
-  .chat-workspace.friends-active { grid-template-columns: 64px minmax(0, 1fr); }
   .friends-workspace { display: flex; flex-direction: column; }
   .friends-navigation { flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--chat-border); }
   .friends-navigation-heading { min-height: 58px; padding: 12px 16px; }
@@ -92,9 +89,11 @@
   .friends-content { padding: 20px 14px; }
   .friends-search-field { gap: 6px; padding-left: 10px; }
   .friends-search-field .friends-clear-search { width: 24px; }
-  .friends-card { padding: 8px 10px; }
   .friends-card-actions { max-width: 100%; }
   .friends-card-actions > button { padding-inline: 8px; }
   .friends-empty-state { min-height: 240px; padding-inline: 0; }
   .friends-empty-state h3 { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .friends-request-actions { width: 100%; }
 }

@@ -1,7 +1,8 @@
+import { translateWorkspace as t } from '../../conversations/workspaceLanguage.js';
 import { useId, useRef } from 'react';
 import ActionIcon from '../../conversations/components/ConversationActionIcon.jsx';
 
-export default function FriendsRowMenu({ name, actions, triggerLabel = `Tùy chọn cho ${name}`, triggerClass = 'chat-icon-button friends-card-menu-toggle', children }) {
+export default function FriendsRowMenu({ name, actions, triggerLabel = t("Tùy chọn cho {#}", name), triggerClass = 'chat-icon-button friends-card-menu-toggle', children }) {
   const id = useId();
   const trigger = useRef(null);
   const menu = useRef(null);

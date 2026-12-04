@@ -1,3 +1,4 @@
+import { useSettingsLanguage } from '../settingsLanguage.js';
 import { useId } from 'react';
 
 function UnavailableToggle({ title, description }) {
@@ -6,12 +7,13 @@ function UnavailableToggle({ title, description }) {
 }
 
 export default function NotificationSettings() {
+  const { t } = useSettingsLanguage();
   return <section className="settings-editor" aria-labelledby="notifications-heading">
-    <header><h2 id="notifications-heading">Thông báo</h2><p>Quản lý những cập nhật bạn muốn nhận.</p></header>
-    <p className="settings-availability" role="status">Các tùy chọn này chưa khả dụng. Bạn sẽ có thể bật khi chức năng thông báo được kết nối.</p>
-    <UnavailableToggle title="Thông báo trên máy tính" description="Hiển thị thông báo khi có tin nhắn mới." />
-    <UnavailableToggle title="Âm thanh tin nhắn" description="Phát âm thanh khi nhận tin nhắn." />
-    <UnavailableToggle title="Thông báo cuộc gọi" description="Nhận thông báo khi có cuộc gọi đến." />
-    <UnavailableToggle title="Xem trước nội dung" description="Hiển thị nội dung tin nhắn trong thông báo." />
+    <header><h2 id="notifications-heading">{t("Thông báo tin nhắn và cuộc gọi")}</h2></header>
+    <p className="settings-availability">{t("Các tùy chọn sẽ khả dụng khi dịch vụ thông báo được kết nối.")}</p>
+    <UnavailableToggle title={t("Thông báo trên máy tính")} description={t("Hiển thị thông báo khi có tin nhắn mới.")} />
+    <UnavailableToggle title={t("Âm thanh tin nhắn")} description={t("Phát âm thanh khi nhận tin nhắn.")} />
+    <UnavailableToggle title={t("Thông báo cuộc gọi")} description={t("Nhận thông báo khi có cuộc gọi đến.")} />
+    <UnavailableToggle title={t("Xem trước nội dung")} description={t("Hiển thị nội dung tin nhắn trong thông báo.")} />
   </section>;
 }

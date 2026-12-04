@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useLanguage } from '../../app/useLanguage.js';
 
 const english = {
   'Vui lòng nhập họ và tên.': 'Please enter your full name.',
@@ -25,6 +26,7 @@ const english = {
   "có ý nghĩa.": "meaningful conversations.",
   "Đăng nhập vào S-Call": "Log in to S-Call",
   "Email hoặc tên đăng nhập": "Email or username",
+  "Nhập email hoặc tên đăng nhập hợp lệ.": "Enter a valid email address or username.",
   "Mật khẩu": "Password",
   "Hiện mật khẩu": "Show password",
   "Ẩn mật khẩu": "Hide password",
@@ -42,10 +44,7 @@ const english = {
 };
 
 export function useLoginLanguage(enabled, registering = false) {
-  const [language, setLanguage] = useState(() => {
-    try { return localStorage.getItem('s-call-language') === 'en' ? 'en' : 'vi'; }
-    catch { return 'vi'; }
-  });
+  const { language, setLanguage } = useLanguage();
   useEffect(() => {
     if (!enabled) return;
     const previousLanguage = document.documentElement.lang;
@@ -54,7 +53,6 @@ export function useLoginLanguage(enabled, registering = false) {
     document.title = registering
       ? (language === 'en' ? 'Create account | S-Call' : 'Đăng ký | S-Call')
       : (language === 'en' ? 'Log in | S-Call' : 'Đăng nhập | S-Call');
-    try { localStorage.setItem('s-call-language', language); } catch { /* Storage may be unavailable. */ }
     return () => {
       document.documentElement.lang = previousLanguage;
       document.title = previousTitle;

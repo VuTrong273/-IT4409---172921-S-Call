@@ -1,4 +1,6 @@
-export const callTypeLabel = (type) => type === 'video' ? 'Gọi video' : 'Gọi thoại';
+import { translateWorkspace as t, workspaceLocale } from '../conversations/workspaceLanguage.js';
+
+export const callTypeLabel = (type) => type === 'video' ? t('Gọi video') : t('Gọi thoại');
 export const callContactName = (person) => person.nickname || person.name || person.displayName;
 
 export function formatCallDuration(seconds) {
@@ -11,29 +13,30 @@ export function formatCallElapsed(seconds) {
   const minutes = Math.floor((total % 3600) / 60);
   const remainder = total % 60;
   const parts = [];
-  if (hours) parts.push(`${hours} giờ`);
-  if (minutes) parts.push(`${minutes} phút`);
-  if (remainder || !parts.length) parts.push(`${remainder} giây`);
+  if (hours) parts.push(t('{#} giờ', hours));
+  if (minutes) parts.push(t('{#} phút', minutes));
+  if (remainder || !parts.length) parts.push(t('{#} giây', remainder));
   return parts.join(' ');
 }
 
 export function callResultLabel(call) {
   switch (call.result) {
-    case 'completed': return 'Đã kết thúc · ' + formatCallDuration(call.duration);
-    case 'missed': return call.direction === 'incoming' ? 'Cuộc gọi nhỡ' : 'Không có phản hồi';
-    case 'declined': return 'Đã từ chối';
-    case 'cancelled': return 'Đã hủy';
-    case 'busy': return 'Người nhận đang bận';
-    default: return 'Kết nối thất bại';
+    case 'completed': return t('Đã kết thúc · {#}', formatCallDuration(call.duration));
+    case 'missed': return call.direction === 'incoming' ? t('Cuộc gọi nhỡ') : t('Không có phản hồi');
+    case 'declined': return t('Đã từ chối');
+    case 'cancelled': return t('Đã hủy');
+    case 'busy': return t('Người nhận đang bận');
+    default: return t('Kết nối thất bại');
   }
 }
 
 export function callDirectionLabel(type, direction) {
-  return `Cuộc gọi ${type === 'video' ? 'video' : 'thoại'} ${direction === 'incoming' ? 'đến' : 'đi'}`;
+  if (type === 'video') return direction === 'incoming' ? t('Cuộc gọi video đến') : t('Cuộc gọi video đi');
+  return direction === 'incoming' ? t('Cuộc gọi thoại đến') : t('Cuộc gọi thoại đi');
 }
 
 export function formatCallTime(date) {
-  return new Date(date).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return new Date(date).toLocaleTimeString(workspaceLocale(), { hour: '2-digit', minute: '2-digit' });
 }
 
 export function callMessageEntry(call) {

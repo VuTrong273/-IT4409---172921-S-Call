@@ -1,3 +1,4 @@
+import { translateWorkspace as t, workspaceLocale } from './workspaceLanguage.js';
 export const MESSAGE_CHARACTER_LIMIT = 5000;
 export const MIN_GROUP_MEMBERS = 2;
 
@@ -23,31 +24,56 @@ export function nextGroupLeader(group) {
 }
 
 export function groupAvatarError(file) {
-  if (!file.type.startsWith('image/')) return 'Vui lòng chọn tệp hình ảnh.';
-  if (file.size > 5 * 1024 * 1024) return 'Ảnh nhóm có dung lượng tối đa 5 MB.';
+  if (!file.type.startsWith('image/')) return t("Vui lòng chọn tệp hình ảnh.");
+  if (file.size > 5 * 1024 * 1024) return t("Ảnh nhóm có dung lượng tối đa 5 MB.");
   return '';
 }
 
 export function messageExcerpt(message) {
-  if (!message) return 'Tin nhắn không còn hiển thị';
-  if (message.recalled) return 'Tin nhắn đã được thu hồi';
-  return message.text || message.name || 'Tin nhắn';
+  if (!message) return t("Tin nhắn không còn hiển thị");
+  if (message.recalled) return t("Tin nhắn đã được thu hồi");
+  return message.text || message.name || t("Tin nhắn");
 }
 
 export function conversationPreview(message) {
   if (!message) return '';
-  if (message.recalled) return message.mine ? 'Bạn đã thu hồi một tin nhắn' : 'Tin nhắn đã được thu hồi';
+  if (message.recalled) return message.mine ? t("Bạn đã thu hồi một tin nhắn") : t("Tin nhắn đã được thu hồi");
   if (message.kind === 'call') return messageExcerpt(message);
 
-  const prefix = message.mine ? 'Bạn: ' : '';
-  if (message.kind === 'image') return prefix + 'Đã gửi ảnh';
-  if (message.kind === 'file') return prefix + 'Đã gửi tệp';
-  if (message.kind === 'link' || sharedMessageLinks([message]).length) return prefix + 'Đã gửi liên kết';
+  const prefix = message.mine ? t("Bạn: ") : '';
+  if (message.kind === 'image') return prefix + t("Đã gửi ảnh");
+  if (message.kind === 'file') return prefix + t("Đã gửi tệp");
+  if (message.kind === 'link' || sharedMessageLinks([message]).length) return prefix + t("Đã gửi liên kết");
   return prefix + messageExcerpt(message);
 }
 
 export function messageSender(message, conversation) {
-  return message.mine ? 'Bạn' : message.sender || conversation.nickname || conversation.name;
+  return message.mine ? t("Bạn") : message.sender || conversation.nickname || conversation.name;
+}
+
+export function getConversationSenders(conversation, profile, history) {
+  const mine = { ...profile, key: 'mine', name: t("Bạn") };
+  const other = { ...conversation, name: conversation.nickname || conversation.name, key: 'other' };
+  const members = (conversation.members ?? []).map((member) => ({
+    ...member, name: member.name || member.displayName, key: 'member:' + member.id,
+  }));
+  const isGroup = conversation.type === 'group';
+  const known = isGroup ? [mine, ...members] : [mine, other];
+
+  function getSender(message) {
+    if (message.mine) return mine;
+    if (!isGroup) return other;
+    const member = members.find((person) => message.senderId ? person.id === message.senderId : person.name === message.sender);
+    return member ?? { key: 'history:' + (message.senderId ?? message.sender ?? ''), name: message.sender || t("Thành viên") };
+  }
+
+  const options = new Map(known.map((person) => [person.key, person]));
+  for (const message of history) {
+    if (message.recalled) continue;
+    const person = getSender(message);
+    if (!options.has(person.key)) options.set(person.key, person);
+  }
+  return { options, getSender };
 }
 
 export function countMessageCharacters(text) {
@@ -75,7 +101,7 @@ export function formatFileSize(size = 0) {
 
 export function attachmentDetails({ name, size }) {
   const extension = name?.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase();
-  return [extension || 'Tệp', Number.isFinite(size) ? formatFileSize(size) : ''].filter(Boolean).join(' · ');
+  return [extension || t("Tệp"), Number.isFinite(size) ? formatFileSize(size) : ''].filter(Boolean).join(' · ');
 }
 
 export function filterConversations(people, { search = '', archived = false, unreadOnly = false, includeArchivedPinned = false } = {}) {
@@ -112,12 +138,12 @@ export function muteDeadline(hours, now = new Date()) {
 
 export function muteOptions(now = new Date()) {
   const until24 = muteDeadline(24, now);
-  const time = new Date(until24).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  const time = new Date(until24).toLocaleTimeString(workspaceLocale(), { hour: '2-digit', minute: '2-digit' });
   return [
-    { hours: 1, label: '1 giờ' },
-    { hours: 5, label: '5 giờ' },
-    { hours: 24, label: '24 giờ', until: until24, detail: `Đến ${time} ngày mai` },
-    { hours: null, label: 'Đến khi bật lại' },
+    { hours: 1, label: t("1 giờ") },
+    { hours: 5, label: t("5 giờ") },
+    { hours: 24, label: t("24 giờ"), until: until24, detail: t("Đến {#} ngày mai", time) },
+    { hours: null, label: t("Đến khi bật lại") },
   ];
 }
 export function messageMatches(message, query) {

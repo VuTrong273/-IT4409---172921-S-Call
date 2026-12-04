@@ -1,3 +1,4 @@
+import { translateWorkspace as t } from '../workspaceLanguage.js';
 import { useState } from 'react';
 import { asset, icons } from '../chatAssets.js';
 
@@ -15,7 +16,7 @@ export function Avatar({ contact = {}, showPresence = true }) {
     {source && source !== failedSource
       ? <img className="chat-avatar-image" src={source} alt="" width="40" height="40" onError={() => setFailedSource(source)} />
       : <span className="chat-avatar-initials" aria-hidden="true">{initials || <Icon name="friends" />}</span>}
-    {showPresence && contact.isOnline === true && <img className="chat-online" src={asset('56d73.svg')} alt="Đang hoạt động" />}
+    {showPresence && contact.isOnline === true && <img className="chat-online" src={asset('56d73.svg')} alt={t("Đang hoạt động")} />}
   </span>;
 }
 

@@ -55,6 +55,7 @@
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--color-surface); color: var(--color-on-surface); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 :focus-visible { outline: 2px solid var(--color-primary-container); outline-offset: 3px; }
+button[type="submit"]:disabled { opacity: .45; cursor: not-allowed; }
 ::selection { background: var(--color-primary-fixed); color: var(--color-on-primary-fixed); }
 
 .landing-page,

@@ -9,7 +9,8 @@ import './LoginPage.css';
 
 export default function LoginPage() {
   const { language, setLanguage, t } = useLoginLanguage(true);
-  const { values, update, submit, busy, error, passwordError } = useAuthForm('login');
+  const { values, update, submit, busy, error, passwordError, canSignIn, identifierValid } = useAuthForm('login');
+  const identifierError = Boolean(values.identifier.trim() && !identifierValid);
 
   return <div className="auth-page auth-login">
     <main className="login-layout">
@@ -27,11 +28,14 @@ export default function LoginPage() {
             <form className="login-form" onSubmit={submit}>
               <div className="auth-field">
                 <label htmlFor="login-identifier" className="auth-visually-hidden">{t('Email hoặc tên đăng nhập')}</label>
-                <input id="login-identifier" name="identifier" className="auth-input" value={values.identifier} onChange={update('identifier')} autoComplete="username" autoCapitalize="none" spellCheck={false} required placeholder={t('Email hoặc tên đăng nhập')} />
+                <input id="login-identifier" name="identifier" className="auth-input" value={values.identifier} onChange={update('identifier')}
+                  aria-invalid={identifierError} aria-describedby={identifierError ? 'login-identifier-error' : undefined}
+                  autoComplete="username" autoCapitalize="none" spellCheck={false} required placeholder={t('Email hoặc tên đăng nhập')} />
+                {identifierError && <p id="login-identifier-error" className="auth-field-error">{t('Nhập email hoặc tên đăng nhập hợp lệ.')}</p>}
               </div>
               <PasswordField t={t} label={t('Mật khẩu')} value={values.password} onChange={update('password')} autoComplete="current-password" error={passwordError} />
               {error && <div role="alert" className="auth-error">{t(error)}</div>}
-              <button disabled={busy} className="auth-button auth-button-primary login-submit">{busy ? t('Đang xử lý...') : t('Đăng nhập')}</button>
+              <button type="submit" disabled={busy || !canSignIn} className="auth-button auth-button-primary login-submit">{busy ? t('Đang xử lý...') : t('Đăng nhập')}</button>
             </form>
             <div className="login-forgot-password"><Link to="/forgot-password">{t('Quên mật khẩu?')}</Link></div>
             <Link to="/register" className="auth-button auth-button-outline login-register-link">{t('Tạo tài khoản mới')}</Link>

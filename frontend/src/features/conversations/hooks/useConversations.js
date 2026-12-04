@@ -1,7 +1,8 @@
+import { translateWorkspace as t, workspaceLocale } from '../workspaceLanguage.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSession } from '../../../lib/session.js';
 import { isDemoSession } from '../../auth/demoAccount.js';
-import { canUseGroupPermission, conversationPreview, countMessageCharacters, createDemoChat, groupAvatarError, isGroupLeader, MESSAGE_CHARACTER_LIMIT, MIN_GROUP_MEMBERS, nextGroupLeader, sortConversationsByLatestMessage } from '../chatModel.js';
+import { canUseGroupPermission, conversationPreview, countMessageCharacters, createDemoChat, groupAvatarError, isGroupLeader, MESSAGE_CHARACTER_LIMIT, MIN_GROUP_MEMBERS, nextGroupLeader, sharedMessageLinks, sortConversationsByLatestMessage } from '../chatModel.js';
 import { callMessageEntry } from '../../calls/callModel.js';
 
 let sequence = 0;
@@ -95,7 +96,7 @@ export default function useConversations(friends) {
     if (!contents.length) return false;
     const date = new Date();
     const createdAt = date.toISOString();
-    const time = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const time = date.toLocaleTimeString(workspaceLocale(), { hour: '2-digit', minute: '2-digit' });
     const additions = contents.map((item) => ({ ...item, id: `local-${date.getTime()}-${++sequence}`, mine: true, status: 'local', time, createdAt }));
     setMessages((current) => ({ ...current, [person.id]: [...(current[person.id] ?? []), ...additions] }));
     const summary = { preview: conversationPreview(additions.at(-1)), time, archived: false };
@@ -108,7 +109,13 @@ export default function useConversations(friends) {
     const text = draft.trim();
     if (!active || (!text && !files.length) || countMessageCharacters(text) > MESSAGE_CHARACTER_LIMIT) return false;
     if (!canUseGroupPermission(active, userId, 'sendMessages')) return false;
-    const contents = files.filter((file) => file.size <= 20 * 1024 * 1024).map(createFileMessage);
+    const contents = [];
+    try {
+      for (const file of files.filter((entry) => entry.size <= 20 * 1024 * 1024)) contents.push(createFileMessage(file));
+    } catch (error) {
+      contents.forEach(releaseMessageFile);
+      throw error;
+    }
     if (text) contents.push({ text });
     if (replyToId && history.some((message) => message.id === replyToId && !message.recalled)) {
       for (const item of contents) item.replyToId = replyToId;
@@ -117,17 +124,21 @@ export default function useConversations(friends) {
     if (sent) setDraft('');
     return sent;
   }
-  function forwardMessage(id, person) {
-    const message = history.find((entry) => entry.id === id);
+  function forwardMessage(id, person, sourceId = activeId, sharedLink) {
+    const message = historyFor(sourceId).find((entry) => entry.id === id);
     if (!message || message.recalled || message.kind === 'call') return false;
+    if (sharedLink) {
+      if (!sharedMessageLinks([message]).some((link) => link.href === sharedLink)) return false;
+      return appendMessages(person, [{ text: sharedLink, forwarded: true }]);
+    }
     const { text, kind, url, name, size, file } = message;
     const item = file ? createFileMessage(file) : { text, kind, url, name, size };
     return appendMessages(person, [{ ...item, forwarded: true }]);
   }
-  function updateMessage(id, change) {
+  function updateMessage(id, change, conversationId = activeId) {
     setMessages((current) => ({
       ...current,
-      [activeId]: (current[activeId] ?? []).map((message) => message.id === id ? change(message) : message),
+      [conversationId]: (current[conversationId] ?? []).map((message) => message.id === id ? change(message) : message),
     }));
   }
   function reactToMessage(id, reaction) {
@@ -144,22 +155,24 @@ export default function useConversations(friends) {
     objectUrls.current.splice(index, 1);
     URL.revokeObjectURL(message.url);
   }
-  function recallMessage(id) {
-    const message = history.find((entry) => entry.id === id);
+  function recallMessage(id, conversationId = activeId) {
+    const source = historyFor(conversationId);
+    const message = source.find((entry) => entry.id === id);
     if (!message?.mine || message.recalled || message.kind === 'call') return;
     releaseMessageFile(message);
-    updateMessage(id, (entry) => ({ id: entry.id, mine: true, time: entry.time, createdAt: entry.createdAt, recalled: true }));
-    if (history.at(-1)?.id === id) updateConversation({ preview: conversationPreview({ ...message, recalled: true }) });
+    updateMessage(id, (entry) => ({ id: entry.id, mine: true, time: entry.time, createdAt: entry.createdAt, recalled: true }), conversationId);
+    if (source.at(-1)?.id === id) updateConversation({ preview: conversationPreview({ ...message, recalled: true }) }, conversationId);
   }
-  function deleteMessage(id) {
-    const message = history.find((entry) => entry.id === id);
+  function deleteMessage(id, conversationId = activeId) {
+    const source = historyFor(conversationId);
+    const message = source.find((entry) => entry.id === id);
     if (!message) return;
-    updateMessage(id, (entry) => ({ ...entry, pendingDeletion: true }));
-    if (history.at(-1)?.id === id) {
-      const last = history.at(-2);
-      updateConversation({ preview: conversationPreview(last), time: last?.time ?? '' });
+    updateMessage(id, (entry) => ({ ...entry, pendingDeletion: true }), conversationId);
+    if (source.at(-1)?.id === id) {
+      const last = source.at(-2);
+      updateConversation({ preview: conversationPreview(last), time: last?.time ?? '' }, conversationId);
     }
-    return { id: activeId, messageId: id, history: [message] };
+    return { id: conversationId, messageId: id, history: [message] };
   }
   function recordCall(call) {
     const { person } = call;
@@ -178,8 +191,8 @@ export default function useConversations(friends) {
     const uniqueMembers = [...new Map(members.map((member) => [member.id, member])).values()];
     if (uniqueMembers.length < MIN_GROUP_MEMBERS || (avatar && groupAvatarError(avatar))) return;
     const memberNames = uniqueMembers.map((member) => member.name).filter(Boolean).join(', ');
-    const groupName = name.trim() || Array.from(memberNames).slice(0, 100).join('') || 'Nhóm trò chuyện';
-    const group = { id: `local-group-${Date.now()}-${++sequence}`, name: groupName, type: 'group', leaderId: userId, members: uniqueMembers, unread: 0, preview: 'Nhóm mới được tạo', time: 'Vừa xong' };
+    const groupName = name.trim() || Array.from(memberNames).slice(0, 100).join('') || t("Nhóm trò chuyện");
+    const group = { id: `local-group-${Date.now()}-${++sequence}`, name: groupName, type: 'group', leaderId: userId, members: uniqueMembers, unread: 0, preview: t("Nhóm mới được tạo"), time: t("Vừa xong") };
     if (avatar) group.avatarUrl = registerObjectUrl(avatar);
     setPeople((current) => [...current, group]); setActiveId(group.id); return group;
   }

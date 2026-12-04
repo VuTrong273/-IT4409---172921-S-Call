@@ -56,9 +56,9 @@
 .chat-reaction-options button { width: 29px; height: 30px; border-radius: 12px; font-size: 16px; }
 .chat-reaction-options button:hover, .chat-reaction-options button[aria-pressed="true"] { background: var(--chat-soft); }
 .chat-message-popover { position: fixed; inset: auto; width: min(226px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); margin: 0; overflow: auto; padding: 6px; border: 1px solid var(--chat-border); border-radius: 12px; background: var(--chat-card); color: var(--chat-text); box-shadow: 0 8px 24px #152a4d26; }
-.chat-message-popover button { display: flex; width: 100%; min-height: 38px; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; text-align: left; }
+.chat-message-popover :is(button, .chat-message-download) { display: flex; width: 100%; min-height: 38px; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; text-align: left; }
 .chat-message-popover button:disabled { opacity: .5; }
-.chat-message-popover button:hover:not(:disabled) { background: var(--chat-soft); }
+.chat-message-popover :is(button:hover:not(:disabled), .chat-message-download:hover, .chat-message-download:focus-visible) { background: var(--chat-soft); }
 .chat-message-popover svg { flex-shrink: 0; }
 .chat-forwarded-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--chat-muted); }
 .chat-forwarded-tag svg { width: 14px; height: 14px; }

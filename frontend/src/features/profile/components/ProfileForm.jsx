@@ -1,3 +1,4 @@
+import { translateWorkspace as t } from '../../conversations/workspaceLanguage.js';
 import { useState } from 'react';
 import ProfileAvatarEditor from './ProfileAvatarEditor.jsx';
 
@@ -21,19 +22,19 @@ export default function ProfileForm({ profile, avatarOnly = false, onSave, onDon
     setDate((previous) => previous.map((part, position) => position === index ? Number(value) || '' : part));
   }
   const busy = saving || readingImage;
+  const displayName = draft.displayName.trim();
+  const canSubmit = Boolean(!busy && dirty && displayName && (avatarOnly || valid));
   function update(key, value) { setChanges((current) => ({ ...current, [key]: value })); setError(''); }
   async function submit(event) {
     event.preventDefault();
-    if (busy || !dirty || (!avatarOnly && !valid)) return;
-    const displayName = draft.displayName.trim();
-    if (!displayName) { setError('Vui lòng nhập tên hiển thị.'); return; }
+    if (!canSubmit) return;
     setError('');
     setSaving(true);
     try {
       await onSave({ ...draft, displayName, bio: draft.bio.trim(), ...(dateOfBirth !== birthday ? { dateOfBirth: dateOfBirth || null } : {}) }, avatarFile);
       onDone();
     } catch (failure) {
-      setError(failure.status === 404 || failure instanceof TypeError ? 'Chưa thể kết nối chức năng lưu hồ sơ. Vui lòng thử lại.' : failure.message);
+      setError(failure.status === 404 || failure instanceof TypeError ? t("Chưa thể kết nối chức năng lưu hồ sơ. Vui lòng thử lại.") : failure.message);
     } finally {
       setSaving(false);
     }
@@ -45,30 +46,30 @@ export default function ProfileForm({ profile, avatarOnly = false, onSave, onDon
       setAvatarFile(file);
     }} onBusyChange={setReadingImage} /> :
     <div className="settings-fields">
-      <label className="settings-field" htmlFor="profile-name"><span>Tên hiển thị</span>
-        <input id="profile-name" name="displayName" value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} placeholder="Nhập tên của bạn" maxLength={100} autoComplete="name" required disabled={saving} />
+      <label className="settings-field" htmlFor="profile-name"><span>{t("Tên hiển thị")}</span>
+        <input id="profile-name" name="displayName" value={draft.displayName} onChange={(event) => update('displayName', event.target.value)} placeholder={t("Nhập tên của bạn")} maxLength={100} autoComplete="name" required disabled={saving} />
       </label>
-      <h3>Thông tin cá nhân</h3>
-      <fieldset className="profile-gender" disabled={saving}><legend>Giới tính</legend>
-        {[['male', 'Nam'], ['female', 'Nữ'], ['other', 'Khác']].map(([value, label]) => <label key={value}><input type="radio" name="gender" value={value} checked={[value, label.toLowerCase()].includes(draft.gender?.toLowerCase())} onChange={() => update('gender', value)} />{label}</label>)}
+      <h3>{t("Thông tin cá nhân")}</h3>
+      <fieldset className="profile-gender" disabled={saving}><legend>{t("Giới tính")}</legend>
+        {[['male', 'Nam'], ['female', 'Nữ'], ['other', 'Khác']].map(([value, label]) => <label key={value}><input type="radio" name="gender" value={value} checked={[value, label.toLowerCase()].includes(draft.gender?.toLowerCase())} onChange={() => update('gender', value)} />{t(label)}</label>)}
       </fieldset>
-      <fieldset className="profile-birthday" disabled={saving}><legend>Ngày sinh</legend>
-        {[[2, 'Ngày', 1, days], [1, 'Tháng', 1, 12], [0, 'Năm', today.getFullYear(), Math.min(1900, year || 1900)]].map(([index, label, start, end]) => <select key={label} aria-label={label} value={date[index]} onChange={(event) => changeDate(index, event.target.value)}>
+      <fieldset className="profile-birthday" disabled={saving}><legend>{t("Ngày sinh")}</legend>
+        {[[2, t("Ngày"), 1, days], [1, t("Tháng"), 1, 12], [0, t("Năm"), today.getFullYear(), Math.min(1900, year || 1900)]].map(([index, label, start, end]) => <select key={label} aria-label={t(label)} value={date[index]} onChange={(event) => changeDate(index, event.target.value)}>
           {Array.from({length: Math.abs(end - start) + 1}, (_, n) => start + (end < start ? -n : n)).map((value) => <option key={value} value={value}>{String(value).padStart(2, '0')}</option>)}
-          <option value="">{label}</option>
+          <option value="">{t(label)}</option>
         </select>)}
       </fieldset>
-      {!valid && <small>Hãy chọn đủ ngày, tháng, năm sinh hợp lệ.</small>}
-      <label className="settings-field" htmlFor="profile-bio"><span>Giới thiệu <small>Không bắt buộc</small></span>
-        <textarea id="profile-bio" name="bio" value={draft.bio} onChange={(event) => update('bio', event.target.value)} placeholder="Viết đôi điều về bạn" maxLength={255} rows={3} aria-describedby="profile-bio-count" disabled={saving} />
+      {!valid && <small>{t("Hãy chọn đủ ngày, tháng, năm sinh hợp lệ.")}</small>}
+      <label className="settings-field" htmlFor="profile-bio"><span>{t("Giới thiệu ")}<small>{t("Không bắt buộc")}</small></span>
+        <textarea id="profile-bio" name="bio" value={draft.bio} onChange={(event) => update('bio', event.target.value)} placeholder={t("Viết đôi điều về bạn")} maxLength={255} rows={3} aria-describedby="profile-bio-count" disabled={saving} />
         <small id="profile-bio-count" className="settings-character-count">{draft.bio.length}/255</small>
       </label>
     </div>}
     {error && <p className="settings-error" role="alert">{error}</p>}
     </div>
     <footer className="chat-dialog-actions">
-      <button type="button" className="chat-dialog-cancel" disabled={saving} onClick={onDone}>Hủy</button>
-      <button type="submit" className="chat-action-primary" disabled={!dirty || busy || (!avatarOnly && !valid)}>{saving ? 'Đang lưu…' : 'Cập nhật'}</button>
+      <button type="button" className="chat-dialog-cancel" disabled={saving} onClick={onDone}>{t("Hủy")}</button>
+      <button type="submit" className="chat-action-primary" disabled={!canSubmit}>{saving ? t("Đang lưu…") : t("Cập nhật")}</button>
     </footer>
   </form>;
 }

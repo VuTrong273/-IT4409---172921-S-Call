@@ -6,7 +6,6 @@
 .settings-inline-notice { margin-bottom: 18px; padding: 12px 14px; border-radius: 10px; background: var(--chat-soft); color: var(--chat-text); line-height: 1.6; font-size: 13px; }
 .settings-button-danger { background: #b83232; color: #fff; }
 .settings-button-danger:hover:enabled { background: #a12727; }
-.settings-deactivate > .settings-button { margin-top: 22px; }
 .settings-editor { border: 1px solid var(--chat-border); border-radius: 18px; background: var(--chat-card); }
 .settings-editor { padding: 28px; }
 .settings-editor > header h2 { font-size: 18px; font-weight: 650; }
@@ -22,7 +21,7 @@
 .settings-button-primary:hover:enabled { background: #5279d8; }
 .settings-button-secondary { border-color: var(--chat-border); background: var(--chat-card); color: var(--chat-text); }
 .settings-button-secondary:hover:enabled { background: var(--chat-soft); }
-.settings-button:disabled { opacity: .45; }
+.settings-button:disabled:not([type="submit"]) { opacity: .45; }
 .settings-text-button { color: var(--chat-muted); font-size: 13px; }
 .settings-text-button:hover { color: var(--chat-text); }
 .settings-file-input { display: none; }

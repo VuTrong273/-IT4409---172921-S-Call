@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 
-const defaults = { sendWithEnter: true, fontSize: 'medium' };
+const defaults = { fontSize: 'medium' };
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem('s-call-preferences'));
     return {
-      sendWithEnter: typeof saved?.sendWithEnter === 'boolean' ? saved.sendWithEnter : defaults.sendWithEnter,
       fontSize: ['small', 'medium', 'large'].includes(saved?.fontSize) ? saved.fontSize : defaults.fontSize,
     };
   } catch { return defaults; }

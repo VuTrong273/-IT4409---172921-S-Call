@@ -3,6 +3,7 @@ import useRegistration from './hooks/useRegistration.js';
 import { useLoginLanguage } from './loginLanguage.js';
 import AuthFooter from './components/AuthFooter.jsx';
 import PasswordField from './components/PasswordField.jsx';
+import { usernamePattern } from '../../lib/authValidation.js';
 import './AuthPage.css';
 import './RegisterPage.css';
 
@@ -35,13 +36,13 @@ export default function RegisterPage() {
             </div>
             <div className="auth-field">
               <label htmlFor="register-username" className="auth-label">{t('Tên đăng nhập')}</label>
-              <input id="register-username" name="username" className="auth-input" value={values.username} onChange={update('username')} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]{3,30}" aria-describedby="register-username-hint" required placeholder={t('Tên đăng nhập')} />
+              <input id="register-username" name="username" className="auth-input" value={values.username} onChange={update('username')} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={30} pattern={usernamePattern} aria-describedby="register-username-hint" required placeholder={t('Tên đăng nhập')} />
               <p id="register-username-hint" className="auth-field-hint">{t('3–30 ký tự, gồm chữ cái, số, dấu chấm hoặc gạch dưới.')}</p>
             </div>
             <PasswordField showLabel t={t} label={t('Mật khẩu')} value={values.password} onChange={update('password')} autoComplete="new-password" error={passwordError} />
             <p className="auth-password-hint">{t('8–72 ký tự, gồm ít nhất một chữ cái và một chữ số.')}</p>
             {error && <div role="alert" className="auth-error">{t(error)}</div>}
-            <button disabled={busy} className="auth-button auth-button-primary register-submit">{busy ? t('Đang xử lý...') : t('Tạo tài khoản')}</button>
+            <button type="submit" disabled={busy || !model.canSubmit} className="auth-button auth-button-primary register-submit">{busy ? t('Đang xử lý...') : t('Tạo tài khoản')}</button>
           </form>
           <div className="register-login-link"><Link className="auth-button auth-button-secondary" to="/login">{t('Tôi có tài khoản rồi')}</Link></div>
           </>}
@@ -50,7 +51,7 @@ export default function RegisterPage() {
               <div className="registration-demo-code">{text('Mã OTP demo:', 'Demo OTP:')} <strong>{model.challenge.demoCode}</strong><span>{text('Chỉ dùng để thử giao diện.', 'For previewing this interface only.')}</span></div>
               <div className="auth-field"><label htmlFor="registration-otp" className="auth-label">{text('Mã xác minh', 'Verification code')}</label><input key={model.challenge.id} id="registration-otp" className="auth-input registration-otp" value={model.code} onChange={(event) => model.setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus aria-describedby="registration-otp-hint" placeholder="000000" disabled={busy} /><p id="registration-otp-hint" className="auth-field-hint">{model.remaining > 0 ? text('Mã có hiệu lực trong ', 'Code expires in ') + `${Math.floor(model.remaining / 60)}:${String(model.remaining % 60).padStart(2, '0')}` : text('Mã đã hết hạn. Vui lòng gửi lại mã mới.', 'This code has expired. Request a new code.')}</p></div>
               {error && <div role="alert" className="auth-error">{t(error)}</div>}
-              <button disabled={busy || model.code.length !== 6 || !model.remaining} className="auth-button auth-button-primary">{busy ? t('Đang xử lý...') : text('Xác minh & hoàn tất', 'Verify & finish')}</button>
+              <button type="submit" disabled={busy || model.code.length !== 6 || !model.remaining} className="auth-button auth-button-primary">{busy ? t('Đang xử lý...') : text('Xác minh & hoàn tất', 'Verify & finish')}</button>
             </form>
             <div className="registration-otp-actions"><button type="button" disabled={busy || model.resendIn > 0} onClick={model.resend}>{model.resendIn > 0 ? text('Gửi lại sau ', 'Resend in ') + `${model.resendIn}s` : text('Gửi lại mã', 'Resend code')}</button><button type="button" disabled={busy} onClick={model.edit}>{text('Sửa thông tin đăng ký', 'Edit registration details')}</button></div>
           </>}

@@ -1,3 +1,4 @@
+import { translateWorkspace as t, workspaceLocale } from '../workspaceLanguage.js';
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 import { matchFriend } from '../chatModel.js';
@@ -7,7 +8,6 @@ export const sidebarSearchTabs = [
 ];
 
 const sectionTitles = { contacts: 'Liên hệ', groups: 'Nhóm chat', messages: 'Tin nhắn', files: 'File' };
-const dateFormat = new Intl.DateTimeFormat('vi-VN');
 
 function displayName(person) {
   return person.nickname || person.name;
@@ -33,8 +33,8 @@ export default function SidebarSearchResults({ query, category, people, contacts
   if (!query) {
     const recentPeople = recentIds.map((id) => directory.get(id)).filter((person) => person && person.type !== 'group');
     return <section>
-      <h2 className="chat-list-label">Tìm kiếm gần đây</h2>
-      {recentPeople.length ? recentPeople.map(personResult) : <p className="chat-empty-list">Chưa có tìm kiếm gần đây.</p>}
+      <h2 className="chat-list-label">{t("Tìm kiếm gần đây")}</h2>
+      {recentPeople.length ? recentPeople.map(personResult) : <p className="chat-empty-list">{t("Chưa có tìm kiếm gần đây.")}</p>}
     </section>;
   }
 
@@ -66,10 +66,10 @@ export default function SidebarSearchResults({ query, category, people, contacts
   }
 
   const sections = Object.entries(results).filter(([, items]) => items.length);
-  if (!sections.length) return <p className="chat-empty-list" role="status">Không tìm thấy kết quả phù hợp.</p>;
+  if (!sections.length) return <p className="chat-empty-list" role="status">{t("Không tìm thấy kết quả phù hợp.")}</p>;
 
   return sections.map(([section, items]) => <section key={section}>
-    <h2 className="chat-list-label">{sectionTitles[section]}</h2>
+    <h2 className="chat-list-label">{t(sectionTitles[section])}</h2>
     {section === 'contacts' || section === 'groups' ? items.map(personResult) : items.map(({ conversation, message }) => {
       const date = Date.parse(message.createdAt);
       const file = section === 'files';
@@ -79,7 +79,7 @@ export default function SidebarSearchResults({ query, category, people, contacts
         <span className="chat-search-result-content">
           <span className="chat-search-result-heading">
             <strong>{displayName(conversation)}</strong>
-            {Number.isFinite(date) && <time dateTime={message.createdAt}>{dateFormat.format(date)}</time>}
+            {Number.isFinite(date) && <time dateTime={message.createdAt}>{new Date(date).toLocaleDateString(workspaceLocale())}</time>}
           </span>
           <span className="chat-search-result-excerpt">{file ? message.name : message.text}</span>
         </span>

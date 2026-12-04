@@ -1,3 +1,4 @@
+import { translateWorkspace as t } from '../workspaceLanguage.js';
 import { Avatar, Icon } from './ChatPrimitives.jsx';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import ConversationActionIcon from './ConversationActionIcon.jsx';
@@ -11,15 +12,15 @@ function ConversationItem({ person, selected, friendsOnly, onSelect }) {
       <span className="chat-person-top">
         <strong>{person.nickname || person.name}</strong>
         <span className="chat-person-meta">
-          <time>{person.time}</time>
-          {person.muted && <span className="chat-person-muted" role="img" aria-label="Đã tắt thông báo" title="Đã tắt thông báo">
+          <time>{t(person.time)}</time>
+          {person.muted && <span className="chat-person-muted" role="img" aria-label={t("Đã tắt thông báo")} title={t("Đã tắt thông báo")}>
             <ConversationActionIcon name="bellOff" />
           </span>}
         </span>
       </span>
       <span className="chat-person-bottom">
-        <span>{friendsOnly ? 'Đang hoạt động' : person.preview}</span>
-        {person.unread > 0 && !friendsOnly && <span className="chat-unread" aria-label={`${person.unread} tin chưa đọc`}>{person.unread}</span>}
+        <span>{friendsOnly ? t("Đang hoạt động") : person.preview}</span>
+        {person.unread > 0 && !friendsOnly && <span className="chat-unread" aria-label={t("{#} tin chưa đọc", person.unread)}>{person.unread}</span>}
       </span>
     </span>
   </button>;
@@ -100,7 +101,7 @@ function ConversationMenu({ person, pinSet, onAction, onMute }) {
 
   return <>
     <button ref={triggerRef} type="button" className="chat-icon-button chat-row-trigger" aria-controls={menuId}
-      aria-expanded={open} aria-label={'Tùy chọn hội thoại ' + (person.nickname || person.name)} popoverTarget={menuId}>
+      aria-expanded={open} aria-label={t("Tùy chọn hội thoại ") + (person.nickname || person.name)} popoverTarget={menuId}>
       <ConversationActionIcon name="more" />
     </button>
     <div ref={menuRef} id={menuId} popover="auto" className="chat-popover chat-row-popover" onToggle={handleToggle}
@@ -114,18 +115,18 @@ function ConversationMenu({ person, pinSet, onAction, onMute }) {
         } else closeMenu();
       }}>
       <button type="button" onClick={() => choose('pin')}>
-        {person.pinned ? 'Bỏ ghim hội thoại' : 'Ghim hội thoại'}
+        {person.pinned ? t("Bỏ ghim hội thoại") : t("Ghim hội thoại")}
       </button>
       <hr />
       <button ref={muteTrigger} type="button" aria-expanded={person.muted ? undefined : Boolean(muteChoices)}
         aria-controls={person.muted ? undefined : muteOptionsId}
         popoverTarget={person.muted ? undefined : muteOptionsId}
         onClick={person.muted ? () => choose('mute') : undefined}>
-        {person.muted ? 'Bật thông báo' : 'Tắt thông báo'}
+        {person.muted ? t("Bật thông báo") : t("Tắt thông báo")}
         {!person.muted && <ConversationActionIcon name="chevron" />}
       </button>
       {!person.muted && <div ref={muteMenuRef} id={muteOptionsId} popover="auto" className="chat-popover chat-row-mute-choices"
-        aria-label="Thời gian tắt thông báo" onToggle={(event) => setMuteChoices(event.newState === 'open' ? muteOptions() : null)}>
+        aria-label={t("Thời gian tắt thông báo")} onToggle={(event) => setMuteChoices(event.newState === 'open' ? muteOptions() : null)}>
         {muteChoices?.map((option) => <button key={option.label} type="button" onClick={() => {
           closeMenu();
           onMute(person, option.until ?? muteDeadline(option.hours));
@@ -135,10 +136,10 @@ function ConversationMenu({ person, pinSet, onAction, onMute }) {
       </div>}
       <hr />
       <button type="button" aria-haspopup="dialog" onClick={() => choose('lock')}>
-        {pinSet ? 'Tắt khóa PIN' : 'Đặt khóa PIN'}
+        {pinSet ? t("Tắt khóa PIN") : t("Đặt khóa PIN")}
       </button>
       <button type="button" onClick={() => choose('archive')}>
-        {person.archived ? 'Bỏ lưu trữ cuộc trò chuyện' : 'Lưu trữ cuộc trò chuyện'}
+        {person.archived ? t("Bỏ lưu trữ cuộc trò chuyện") : t("Lưu trữ cuộc trò chuyện")}
       </button>
     </div>
   </>;
@@ -184,7 +185,7 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
   }
 
   const friendsOnly = tab === 'friends';
-  const searchActionLabel = searching ? 'Đóng tìm kiếm' : 'Tạo nhóm trò chuyện';
+  const searchActionLabel = searching ? t("Đóng tìm kiếm") : t("Tạo nhóm trò chuyện");
   const search = filter.trim().toLocaleLowerCase();
   const visiblePeople = filterConversations(people, {
     archived,
@@ -202,25 +203,25 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
     </div>;
   }
 
-  return <aside className="chat-list-panel" aria-label="Danh sách hội thoại" onKeyDown={(event) => {
+  return <aside className="chat-list-panel" aria-label={t("Danh sách hội thoại")} onKeyDown={(event) => {
     if (searching && event.key === 'Escape') {
       event.stopPropagation();
       closeSearch();
     }
   }}>
     <header className="chat-list-heading">
-      <h1>{friendsOnly ? 'Bạn bè' : tab === 'calls' ? 'Cuộc gọi' : 'Tin nhắn'}</h1>
+      <h1>{friendsOnly ? t("Bạn bè") : tab === 'calls' ? t("Cuộc gọi") : t("Tin nhắn")}</h1>
     </header>
     <div className="chat-sidebar-search-row">
       <div className="chat-search chat-panel-search-field" role="search">
         <ConversationActionIcon name="search" />
-        <input ref={searchInput} aria-label="Tìm trong Tin nhắn" placeholder="Nhập từ khóa để tìm kiếm" value={filter}
+        <input ref={searchInput} aria-label={t("Tìm trong Tin nhắn")} placeholder={t("Nhập từ khóa để tìm kiếm")} value={filter}
           onFocus={() => setSearching(true)} onClick={() => setSearching(true)} onChange={(event) => {
             setSearching(true);
             onFilterChange(event.target.value);
             if (!event.target.value.trim()) setCategory('all');
           }} />
-        {filter && <button type="button" aria-label="Xóa từ khóa" onClick={() => {
+        {filter && <button type="button" aria-label={t("Xóa từ khóa")} onClick={() => {
           onFilterChange('');
           setCategory('all');
           searchInput.current?.focus();
@@ -229,33 +230,32 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
       {tab === 'chat' && <button type="button" className={searching ? 'chat-create-trigger chat-sidebar-search-dismiss' : 'chat-create-trigger'}
         aria-label={searchActionLabel} title={searchActionLabel}
         aria-haspopup={searching ? undefined : 'dialog'} onClick={searching ? closeSearch : onNewGroup}>
-        {searching ? 'Đóng' : <ConversationActionIcon name="group" />}
+        {searching ? t("Đóng") : <ConversationActionIcon name="group" />}
       </button>}
     </div>
-    {searching && search && <div className="chat-list-filters chat-sidebar-search-tabs" role="group" aria-label="Loại kết quả tìm kiếm">
+    {searching && search && <div className="chat-list-filters chat-sidebar-search-tabs" role="group" aria-label={t("Loại kết quả tìm kiếm")}>
       {sidebarSearchTabs.map(([value, label]) => <button key={value} type="button" aria-pressed={category === value}
-        onClick={() => setCategory(value)}>{label}</button>)}
+        onClick={() => setCategory(value)}>{t(label)}</button>)}
     </div>}
-    {tab === 'chat' && !searching && <div className="chat-list-filters" role="group" aria-label="Lọc hội thoại">
-      <button type="button" aria-pressed={!archived && !unreadOnly} onClick={() => selectFilter('all')}>Tất cả</button>
-      <button type="button" aria-pressed={!archived && unreadOnly} onClick={() => selectFilter('unread')}>
-        Chưa đọc {unreadCount > 0 && <span>{unreadCount > 99 ? '99+' : unreadCount}</span>}
+    {tab === 'chat' && !searching && <div className="chat-list-filters" role="group" aria-label={t("Lọc hội thoại")}>
+      <button type="button" aria-pressed={!archived && !unreadOnly} onClick={() => selectFilter('all')}>{t("Tất cả")}</button>
+      <button type="button" aria-pressed={!archived && unreadOnly} onClick={() => selectFilter('unread')}>{t("Chưa đọc ")}{unreadCount > 0 && <span>{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
-      <button type="button" aria-pressed={archived} onClick={() => selectFilter('archived')}>Đã lưu trữ</button>
+      <button type="button" aria-pressed={archived} onClick={() => selectFilter('archived')}>{t("Đã lưu trữ")}</button>
     </div>}
     <div className="chat-contact-scroll">
       {searching ? <SidebarSearchResults query={search} category={category} people={people} contacts={contacts}
         recentIds={recentIds} historyFor={historyFor} onOpen={openSearchResult} />
-        : tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>Chưa có cuộc gọi</h2><p>Lịch sử cuộc gọi sẽ xuất hiện ở đây.</p></div> : <>
+        : tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>{t("Chưa có cuộc gọi")}</h2><p>{t("Lịch sử cuộc gọi sẽ xuất hiện ở đây.")}</p></div> : <>
         {pinned.length > 0 && <section>
-          <h2 className="chat-list-label">Đã ghim</h2>
+          <h2 className="chat-list-label">{t("Đã ghim")}</h2>
           <div className="chat-person-group">{pinned.map(renderPerson)}</div>
         </section>}
         <section>
-          <h2 className="chat-list-label">{friendsOnly ? 'Bạn bè của bạn' : archived ? 'Hội thoại đã lưu trữ' : 'Tất cả tin nhắn'}</h2>
+          <h2 className="chat-list-label">{friendsOnly ? t("Bạn bè của bạn") : archived ? t("Hội thoại đã lưu trữ") : t("Tất cả tin nhắn")}</h2>
           <div className="chat-person-group">{remaining.map(renderPerson)}</div>
         </section>
-        {!visiblePeople.length && <p className="chat-empty-list">Chưa có hội thoại trong mục này.</p>}
+        {!visiblePeople.length && <p className="chat-empty-list">{t("Chưa có hội thoại trong mục này.")}</p>}
       </>}
     </div>
   </aside>;

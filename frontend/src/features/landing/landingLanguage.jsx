@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect } from 'react';
+import { useLanguage } from '../../app/useLanguage.js';
 
 const english = {
   "Riêng tư theo cách của bạn": "Privacy on your terms",
@@ -102,16 +103,12 @@ const english = {
 const LanguageContext = createContext(null);
 
 export function LandingLanguageProvider({ children }) {
-  const [language, setLanguage] = useState(() => {
-    try { return localStorage.getItem('s-call-language') === 'en' ? 'en' : 'vi'; }
-    catch { return 'vi'; }
-  });
+  const { language, setLanguage } = useLanguage();
   useEffect(() => {
     const previousLanguage = document.documentElement.lang;
     const previousTitle = document.title;
     document.documentElement.lang = language;
     document.title = language === 'en' ? 'S-Call - Messaging & Calls' : 'S-Call - Nhắn tin & Gọi điện';
-    try { localStorage.setItem('s-call-language', language); } catch { /* Storage may be unavailable. */ }
     return () => {
       document.documentElement.lang = previousLanguage;
       document.title = previousTitle;
