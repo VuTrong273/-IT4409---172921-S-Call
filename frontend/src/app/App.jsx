@@ -1,4 +1,3 @@
-import LandingPage from '../features/landing/LandingPage.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
 import RegisterPage from '../features/auth/RegisterPage.jsx';
 import ConversationWorkspace from '../features/conversations/ConversationWorkspace.jsx';
@@ -10,7 +9,7 @@ import ForgotPasswordPage from '../features/auth/ForgotPasswordPage.jsx';
 
 export default function App() {
   return <Routes>
-    <Route path="/" element={<LandingPage />} />
+    <Route path="/" element={<Navigate to="/login" replace />} />
     <Route path="/login" element={<AuthGate guest><LoginPage /></AuthGate>} />
     <Route path="/register" element={<AuthGate guest><RegisterPage /></AuthGate>} />
     <Route path="/forgot-password" element={<AuthGate guest><ForgotPasswordPage /></AuthGate>} />
