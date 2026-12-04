@@ -1,0 +1,61 @@
+.chat-profile[aria-current="page"] { outline: 2px solid var(--chat-accent); outline-offset: 4px; }
+.profile-edit-form .settings-avatar-editor { padding-block: 8px 16px; }
+.profile-own .chat-dialog-heading { z-index: 2; }
+.profile-own .chat-dialog-heading h2 { flex: 1; }
+.profile-own .chat-dialog-heading:has(.profile-back) h2 { text-align: center; }
+.profile-back svg { width: 18px; transform: rotate(90deg); }
+.profile-own[open] { display: flex; flex-direction: column; }
+.profile-own .chat-dialog-heading { flex-shrink: 0; }
+.profile-slides { position: relative; min-height: 0; overflow: hidden; }
+.profile-slides > [data-page="overview"] { max-height: calc(85dvh - 60px); overflow-y: auto; }
+.profile-slides > :not([data-page="overview"]) { position: absolute; inset: 0; }
+.profile-slide { animation: profile-slide-in 200ms ease-in-out both; }
+.profile-slide.enter-forward, .profile-slide.leave-back { --slide-offset: 100%; }
+.profile-slide.enter-back, .profile-slide.leave-forward { --slide-offset: -100%; }
+.profile-slide[inert] { animation-direction: reverse; }
+.profile-slides > [inert]:not(.profile-slide) { visibility: hidden; }
+.profile-slides .profile-edit-form { display: flex; flex-direction: column; height: 100%; padding: 0; border-top: 0; box-sizing: border-box; }
+.profile-edit-form .profile-form-body { padding: 14px 16px; scrollbar-gutter: stable both-edges; }
+@keyframes profile-slide-in {
+  from { transform: translateX(var(--slide-offset)); }
+  to { transform: translateX(0); }
+}
+.profile-avatar-wrap { position: relative; flex: none; }
+.profile-avatar-wrap .chat-avatar { border-radius: 50%; box-shadow: 0 0 0 3px var(--chat-card); }
+.profile-own .profile-camera, .profile-own .profile-pencil { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; flex: none; }
+.profile-own .profile-camera { position: absolute; right: 0; bottom: 0; border: 1px solid var(--chat-border); background: var(--chat-soft); }
+.profile-own .profile-pencil:hover, .profile-own-footer button:hover { background: var(--chat-soft); }
+.profile-own .profile-camera svg, .profile-own .profile-pencil svg, .profile-own-footer svg { width: 18px; height: 18px; }
+.profile-own .chat-contact-profile-summary + .chat-contact-profile-section { border-top: 6px solid var(--chat-soft); }
+.profile-own .chat-contact-fields { row-gap: 12px; }
+.profile-own-footer { margin: 0 20px; border-top: 1px solid var(--chat-border); padding-block: 6px; }
+.profile-own-footer button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; width: 100%; font-weight: 600; }
+.profile-own .profile-edit-form .settings-fields { margin: 0; padding: 4px 0; gap: 12px; }
+.profile-edit-form .settings-field textarea { min-height: 68px; }
+.profile-gender, .profile-birthday { display: flex; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.profile-edit-form legend { padding: 0 0 8px; }
+.profile-gender label { display: flex; align-items: center; gap: 8px; margin-right: 10px; }
+.profile-gender input { width: 17px; height: 17px; accent-color: var(--chat-accent); }
+.profile-birthday select { flex: 1; min-width: 0; height: 44px; padding-inline: 12px; border: 1px solid var(--chat-border); border-radius: 5px; background: var(--chat-card); color: var(--chat-text); font: inherit; }
+.profile-birthday select:focus-visible { outline: none; border-color: var(--chat-accent); }
+@supports (appearance: base-select) {
+  .profile-birthday select, .profile-birthday select::picker(select) { appearance: base-select; }
+  .profile-birthday select { align-items: center; }
+  .profile-birthday select:open { border-color: var(--chat-accent); }
+  .profile-birthday select::picker-icon {
+    content: ''; width: 6px; height: 6px; margin-inline-end: 4px;
+    border: solid var(--chat-muted); border-width: 0 1px 1px 0; rotate: 45deg;
+  }
+  .profile-birthday select::picker(select) {
+    box-sizing: border-box; inline-size: anchor-size(width); max-block-size: min(210px, 40dvh);
+    margin-block: 4px; padding-block: 4px; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--chat-border); border-radius: 10px;
+    background: var(--chat-card); color: var(--chat-text); box-shadow: 0 6px 16px #10182826;
+    scrollbar-width: thin; scrollbar-color: var(--chat-muted) transparent;
+  }
+  .profile-birthday option { min-height: 40px; align-items: center; padding: 0 12px; font: inherit; }
+  .profile-birthday option::checkmark { display: none; }
+  .profile-birthday option:checked { color: var(--chat-accent); font-weight: 600; }
+  .profile-birthday option:is(:hover, :focus-visible) { background: var(--chat-soft); }
+}
+.profile-own .profile-edit-form .chat-dialog-actions { flex: none; margin: 0; padding: 10px 20px; border-top: 1px solid var(--chat-border); }

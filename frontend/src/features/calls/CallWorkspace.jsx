@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Avatar, Icon, IconButton } from '../conversations/components/ChatPrimitives.jsx';
+import { translateWorkspace as t } from '../conversations/workspaceLanguage.js';
+import { callContactName, callResultLabel, callTypeLabel, formatCallDuration } from './callModel.js';
+import useCallMedia from './useCallMedia.js';
+import './CallWorkspace.css';
+
+function CallAction({ children, tone, className = '', ...props }) {
+  return <button type="button" className={`call-action ${tone ? 'call-' + tone : ''} ${className}`} {...props}>{children}</button>;
+}
+
+const controlPaths = {
+  phone: 'M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.6 3.1a2 2 0 0 1-.5 1.8L8 9.9a16 16 0 0 0 6.1 6.1l1.3-1.2a2 2 0 0 1 1.8-.5l3.1.6a2 2 0 0 1 1.7 2z',
+  hangup: 'M3 16v-3a2 2 0 0 1 .7-1.5 13 13 0 0 1 16.6 0 2 2 0 0 1 .7 1.5v3h-5v-3a10 10 0 0 0-8 0v3z',
+  mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6',
+  camera: 'M3 6h12v12H3zM15 10l6-4v12l-6-4',
+  share: 'M8 18H3V4h18v14h-5M12 21V9m-4 4 4-4 4 4',
+  close: 'm6 6 12 12M18 6 6 18',
+};
+
+function CallControl({ icon, label, off = false, ...props }) {
+  return <CallAction {...props} aria-label={label} title={label}>
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={controlPaths[icon]} />
+      {off && <path d="m3 3 18 18" />}
+    </svg>
+  </CallAction>;
+}
+
+export function CallPopup({ call, container, dark, ...props }) {
+  if (!call) return null;
+  const theme = dark ? 'dark' : 'light';
+  const stage = <CallStage key={call.id} call={call} theme={theme} {...props} />;
+  return container ? createPortal(stage, container) : <CallDialog call={call} theme={theme} onClose={props.onBack}>{stage}</CallDialog>;
+}
+
+function CallDialog({ call, theme, onClose, children }) {
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    dialogRef.current.showModal();
+  }, []);
+
+  return <dialog ref={dialogRef} className="call-popup" data-call-theme={theme} aria-label={t("Cửa sổ cuộc gọi")}
+    onCancel={(event) => {
+      event.preventDefault();
+      if (call.phase === 'ended') onClose();
+    }}
+    onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation(); }}>
+    {children}
+  </dialog>;
+}
+
+function CallStage({ call, theme, profile, onAccept, onFinish, onToggle, onBack, onRetry }) {
+  const active = call.phase === 'active';
+  const { camera, screen, pending, error, toggle } = useCallMedia(active);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (call.phase !== 'active') return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [call.phase]);
+  const ringing = call.phase === 'ringing';
+  const incoming = ringing && call.direction === 'incoming';
+  const video = call.type === 'video' || (active && Boolean(camera));
+  const duration = formatCallDuration(Math.max(0, Math.floor((now - call.connectedAt) / 1000)) || 0);
+  return <section className="call-stage" data-call-theme={theme} aria-label={t("Cuộc gọi")}>
+    {incoming && <header className="call-stage-header"><h1>{t("Cuộc gọi đến")}</h1></header>}
+    <div className={`call-stage-body ${active && (video || screen) ? 'call-stage-video' : ''} ${active && screen ? 'call-stage-sharing' : ''}`}>
+      <div className="call-person">
+        {!(active && screen) && <Avatar contact={call.person} showPresence={false} />}
+        <h2>{callContactName(call.person)}</h2>
+        {!incoming && <p role="status">{ringing ? t("Đang đổ chuông…") : active ? t("Đang gọi") : callResultLabel(call)}</p>}
+        {active && <time>{duration}</time>}
+      </div>
+      {active && screen && <CallMediaVideo stream={screen} className="call-shared-screen" label={t("Màn hình đang chia sẻ")} />}
+      {video && active && <div className="call-self">
+        {camera ? <CallMediaVideo stream={camera} className="call-camera-feed" label={t("Camera của bạn")} /> : <Avatar contact={profile} showPresence={false} />}
+        <span>{camera ? t("Camera của bạn") : t("Camera đã tắt")}</span>
+      </div>}
+    </div>
+    <footer className="call-stage-footer">
+      {(ringing || active) && <div className="call-controls call-controls-live">
+        <CallControl icon="share" className="call-share-control" label={screen ? t("Dừng chia sẻ") : t("Chia sẻ màn hình")} tone={screen ? 'primary' : undefined} disabled={!active || (pending && !screen)} onClick={(event) => toggle('screen', event)} />
+        <div className="call-actions call-controls-center">
+          <CallControl icon="camera" off={!camera} label={camera ? t("Tắt camera") : t("Bật camera")} disabled={!active || (pending && !camera)} onClick={(event) => toggle('camera', event)} />
+          <CallControl icon="hangup" label={active ? t("Kết thúc") : incoming ? t("Từ chối") : t("Hủy cuộc gọi")} tone="danger" onClick={() => onFinish(active ? 'completed' : incoming ? 'declined' : 'cancelled')} />
+          <CallControl icon="mic" off={!call.mic} label={call.mic ? t("Tắt mic") : t("Bật mic")} disabled={!active} onClick={() => onToggle('mic')} />
+        </div>
+        {incoming && <CallControl icon="phone" className="call-answer-control" label={t("Nghe máy")} tone="primary" onClick={() => onAccept()} />}
+      </div>}
+      {call.phase === 'ended' && <div className="call-actions call-controls">
+        <CallControl icon="close" label={t("Đóng cửa sổ cuộc gọi")} onClick={onBack} />
+        <CallControl icon="phone" label={t("Gọi lại")} tone="primary" onClick={onRetry} />
+      </div>}
+      {active && error && <p className="call-media-error" role="alert">{t(error)}</p>}
+    </footer>
+  </section>;
+}
+
+function CallMediaVideo({ stream, className, label }) {
+  const videoRef = useRef(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    video.srcObject = stream;
+    return () => { video.srcObject = null; };
+  }, [stream]);
+  return <video ref={videoRef} className={className} aria-label={label} autoPlay muted playsInline />;
+}
+
+export function CallHistory({ history, onRetry }) {
+  return <aside className="chat-list-panel call-history" aria-label="Lịch sử cuộc gọi">
+    <header className="chat-list-heading"><h1>Cuộc gọi</h1></header>
+    <div className="chat-contact-scroll">
+      {!history.length && <div className="chat-empty-list"><Icon name="phone" /><h2>Chưa có cuộc gọi</h2><p>Cuộc gọi đã kết thúc sẽ xuất hiện ở đây.</p></div>}
+      {history.map((call) => <article key={call.id} className="call-history-row">
+        <Avatar contact={call.person} showPresence={false} />
+        <div>
+          <strong>{callContactName(call.person)}</strong>
+          <p>{callTypeLabel(call.type)} {call.direction === 'incoming' ? 'đến' : 'đi'} · {callResultLabel(call)}</p>
+          <time dateTime={new Date(call.createdAt).toISOString()}>{new Date(call.createdAt).toLocaleString('vi-VN')}</time>
+        </div>
+        <IconButton name={call.type === 'video' ? 'video' : 'phone'} label={`Gọi lại ${callContactName(call.person)}`} onClick={() => onRetry(call)} />
+      </article>)}
+    </div>
+  </aside>;
+}
+
+export function CallLauncher({ contacts, onCall }) {
+  const [selected, setSelected] = useState('');
+  const [type, setType] = useState('voice');
+  const person = contacts.find((contact) => contact.id === selected) ?? contacts[0];
+  return <div className="call-preview">
+    <h2>Bắt đầu cuộc gọi</h2>
+    <label>Người tham gia
+      <select value={person?.id ?? ''} onChange={(event) => setSelected(event.target.value)}>
+        {!contacts.length && <option value="">Chưa có bạn bè</option>}
+        {contacts.map((contact) => <option key={contact.id} value={contact.id}>{callContactName(contact)}</option>)}
+      </select>
+    </label>
+    <label>Loại cuộc gọi
+      <select value={type} onChange={(event) => setType(event.target.value)}>
+        <option value="voice">Gọi thoại</option><option value="video">Gọi video</option>
+      </select>
+    </label>
+    <div className="call-actions">
+      <CallAction tone="primary" disabled={!person} onClick={() => onCall(person, type)}>{callTypeLabel(type)}</CallAction>
+    </div>
+  </div>;
+}
