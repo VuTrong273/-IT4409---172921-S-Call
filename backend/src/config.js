@@ -19,7 +19,12 @@ export const config = {
   appEnv: env.APP_ENV ?? 'development',
   isDev: (env.APP_ENV ?? 'development') === 'development',
   port: int('PORT', 3000),
-  publicUrl: env.PUBLIC_URL ?? 'http://localhost:8080',
+  publicUrl: (env.PUBLIC_URL ?? 'http://localhost:8080').replace(/\/+$/, ''),
+  // Danh sách Origin được phép gọi API (phân cách bằng dấu phẩy). Để trống: cùng origin qua nginx.
+  corsOrigins: env.CORS_ORIGINS ?? '',
+  // Tài khoản mẫu (Seed Data) dùng chung khi demo: email thuộc domain này bị chặn đổi/đặt lại mật khẩu,
+  // vô hiệu hóa tài khoản; domain này cũng không được dùng để đăng ký mới.
+  demoEmailDomain: (env.DEMO_ACCOUNT_EMAIL_DOMAIN ?? 'scall.local').trim().toLowerCase(),
 
   databaseUrl: env.DATABASE_URL ?? 'postgres://scall:scall_dev_password@localhost:5433/scall',
 
@@ -30,7 +35,7 @@ export const config = {
     accessKey: env.MINIO_ROOT_USER ?? 'scall_minio',
     secretKey: env.MINIO_ROOT_PASSWORD ?? 'scall_minio_password',
     // URL mà TRÌNH DUYỆT truy cập được (dùng để ký presigned URL). Cùng origin với frontend.
-    publicUrl: env.MINIO_PUBLIC_URL ?? env.PUBLIC_URL ?? 'http://localhost:8080',
+    publicUrl: (env.MINIO_PUBLIC_URL || env.PUBLIC_URL || 'http://localhost:8080').replace(/\/+$/, ''),
     bucketAvatars: env.MINIO_BUCKET_AVATARS ?? 'avatars',
     bucketChat: env.MINIO_BUCKET_CHAT ?? 'chat-files',
     presignTtlSeconds: int('MINIO_PRESIGN_TTL_SECONDS', 3600),
@@ -56,6 +61,8 @@ export const config = {
     from: env.MAIL_FROM ?? 'S-Call <no-reply@scall.local>',
     smtpHost: env.SMTP_HOST ?? '',
     smtpPort: int('SMTP_PORT', 587),
+    // true: TLS ngay từ đầu (cổng 465, ví dụ Resend); false: STARTTLS (cổng 587)
+    smtpSecure: bool('SMTP_SECURE', int('SMTP_PORT', 587) === 465),
     smtpUser: env.SMTP_USER ?? '',
     smtpPass: env.SMTP_PASS ?? '',
   },

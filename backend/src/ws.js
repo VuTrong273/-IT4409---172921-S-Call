@@ -1,33 +1,36 @@
 import { WebSocketServer } from 'ws';
+import { query } from './db.js';
+import { consumeWsTicket } from './lib/tokens.js';
+import { CLOSE, hub, hubEvents, send } from './realtime/hub.js';
+import { dispatch } from './realtime/router.js';
+import { loadAuthState } from './services/sessions.js';
 
-// Khung WebSocket / Signaling. Giao thức đầy đủ: Docs/[S-Call] asyncapi.yaml
+// WebSocket / Signaling. Giao thức đầy đủ: doc/[S-Call] asyncapi.yaml
 //   - Khuôn dạng bản tin: { "type": "...", "requestId": "...", "data": { ... } }
 //   - Kết nối:  wss://<host>/ws?ticket=<ticket>   (ticket lấy từ POST /api/v1/auth/ws-ticket)
 //   - Heartbeat: client gửi `ping` mỗi 25s, server đóng kết nối nếu 60s không nhận frame (mã 4003)
 
-export const CLOSE = {
-  UNAUTHENTICATED: 4001,
-  SESSION_TERMINATED: 4002,
-  HEARTBEAT_TIMEOUT: 4003,
-  FLOOD: 4004,
-  BAD_FRAME: 4009,
-};
+export { CLOSE };
 
 const HEARTBEAT_TIMEOUT_MS = 60_000;
+const PROTOCOL_PING_MS = 30_000;
+const HEARTBEAT_INTERVAL_SECONDS = 25;
 const MAX_FRAME_BYTES = 64 * 1024;
+// Chống flood: tối đa 120 frame / 10 giây cho mỗi kết nối, vượt quá -> đóng 4004
+const FLOOD_WINDOW_MS = 10_000;
+const FLOOD_MAX_FRAMES = 120;
 
-/** Người dùng -> tập các kết nối đang mở (một user có thể mở nhiều tab). */
-export const connections = new Map();
-
-export function sendTo(userId, type, data) {
-  const frame = JSON.stringify({ type, data });
-  for (const ws of connections.get(userId) ?? []) {
-    if (ws.readyState === ws.OPEN) ws.send(frame);
-  }
+/** Dữ liệu bổ sung cho connection.ready (presence gắn vào ở Chặng 2). */
+let readyExtras = async () => ({ onlineFriendIds: [] });
+export function setReadyExtras(fn) {
+  readyExtras = fn;
 }
+
+let wssRef = null;
 
 export function attachWebSocket(server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+  wssRef = wss;
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
@@ -42,13 +45,6 @@ export function attachWebSocket(server) {
   });
 
   wss.on('connection', (ws) => {
-    
-
-    if (!ws.ticket) {
-      ws.close(CLOSE.UNAUTHENTICATED, 'Thiếu ticket');
-      return;
-    }
-
     let timer;
     const armHeartbeat = () => {
       clearTimeout(timer);
@@ -56,34 +52,128 @@ export function attachWebSocket(server) {
     };
     armHeartbeat();
 
-    const reply = (type, requestId, data) =>
-      ws.send(JSON.stringify({ type, ...(requestId ? { requestId } : {}), ...(data ? { data } : {}) }));
+    let windowStart = Date.now();
+    let frames = 0;
+    const pending = []; // frame đến trước khi xác thực xong
 
-    ws.on('message', (raw) => {
-      armHeartbeat();
+    const handleFrame = (raw) => {
       let msg;
       try {
         msg = JSON.parse(raw.toString());
-        if (typeof msg?.type !== 'string') throw new Error('thiếu type');
+        if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') throw new Error('thiếu type');
       } catch {
         ws.close(CLOSE.BAD_FRAME, 'Frame sai định dạng');
         return;
       }
-
-      switch (msg.type) {
-        case 'ping':
-          reply('pong', msg.requestId, { serverTime: new Date().toISOString() });
-          break;
-
-        
-        default:
-          reply('error', msg.requestId, { code: 'UNKNOWN_EVENT', message: `Sự kiện chưa hỗ trợ: ${msg.type}` });
+      if (msg.type === 'ping') {
+        send(ws, 'pong', { serverTime: new Date().toISOString() }, typeof msg.requestId === 'string' ? msg.requestId : undefined);
+        return;
       }
+      dispatch(ws, msg);
+    };
+
+    ws.on('message', (raw, isBinary) => {
+      armHeartbeat();
+      const now = Date.now();
+      if (now - windowStart > FLOOD_WINDOW_MS) {
+        windowStart = now;
+        frames = 0;
+      }
+      if (++frames > FLOOD_MAX_FRAMES) {
+        ws.close(CLOSE.FLOOD, 'Gửi quá nhanh');
+        return;
+      }
+      if (isBinary) {
+        ws.close(CLOSE.BAD_FRAME, 'Chỉ nhận frame JSON dạng text');
+        return;
+      }
+      if (!ws.registered) {
+        if (pending.length < 20) pending.push(raw);
+        return;
+      }
+      handleFrame(raw);
     });
 
-    ws.on('close', () => clearTimeout(timer));
+    ws.on('pong', armHeartbeat);
+    ws.on('close', () => {
+      clearTimeout(timer);
+      hub.remove(ws);
+    });
     ws.on('error', (err) => console.error('[ws] lỗi:', err.message));
+
+    authenticateConnection(ws)
+      .then(async (ok) => {
+        if (!ok || ws.readyState !== ws.OPEN) return;
+        hub.add(ws);
+        const extras = await readyExtras(ws.userId, ws.role).catch(() => ({ onlineFriendIds: [] }));
+        send(ws, 'connection.ready', {
+          userId: ws.userId,
+          sessionId: ws.sessionId,
+          serverTime: new Date().toISOString(),
+          heartbeatIntervalSeconds: HEARTBEAT_INTERVAL_SECONDS,
+          onlineFriendIds: extras.onlineFriendIds ?? [],
+        });
+        for (const raw of pending.splice(0)) handleFrame(raw);
+      })
+      .catch((err) => {
+        console.error('[ws] lỗi xác thực:', err);
+        ws.close(CLOSE.UNAUTHENTICATED, 'Không xác thực được');
+      });
   });
+
+  // Ping mức giao thức: trình duyệt tự trả pong => giữ kết nối và phát hiện kết nối chết
+  const pinger = setInterval(() => {
+    for (const ws of wss.clients) if (ws.readyState === ws.OPEN) ws.ping();
+  }, PROTOCOL_PING_MS);
+  pinger.unref();
+  wss.on('close', () => clearInterval(pinger));
 
   return wss;
 }
+
+/** Ticket hợp lệ, chưa dùng, session còn hiệu lực và tài khoản đang active. */
+async function authenticateConnection(ws) {
+  const payload = consumeWsTicket(ws.ticket);
+  delete ws.ticket;
+  if (!payload) {
+    ws.close(CLOSE.UNAUTHENTICATED, 'Ticket thiếu, sai hoặc đã hết hạn');
+    return false;
+  }
+  const state = await loadAuthState(payload.sub, payload.sid);
+  if (!state || !state.sessionValid || state.status !== 'active') {
+    ws.close(CLOSE.UNAUTHENTICATED, 'Phiên đăng nhập không hợp lệ');
+    return false;
+  }
+  ws.userId = payload.sub;
+  ws.sessionId = await latestSessionId(payload.sid);
+  ws.role = state.role;
+  return true;
+}
+
+/** Session đã xoay vòng (refresh) => gắn kết nối vào session mới nhất trong chuỗi replaced_by. */
+async function latestSessionId(sessionId) {
+  const { rows } = await query(
+    `WITH RECURSIVE chain AS (
+       SELECT id, replaced_by, 0 AS depth FROM user_sessions WHERE id = $1
+       UNION ALL
+       SELECT s.id, s.replaced_by, c.depth + 1 FROM user_sessions s JOIN chain c ON s.id = c.replaced_by WHERE c.depth < 1000
+     )
+     SELECT id FROM chain ORDER BY depth DESC LIMIT 1`,
+    [sessionId]
+  );
+  return rows[0]?.id ?? sessionId;
+}
+
+/** Tắt êm: đóng mọi kết nối với mã 1001 (client sẽ kết nối lại). */
+export function closeAllConnections() {
+  if (!wssRef) return;
+  for (const ws of wssRef.clients) {
+    try {
+      ws.close(CLOSE.GOING_AWAY, 'Máy chủ khởi động lại');
+    } catch {
+      ws.terminate();
+    }
+  }
+}
+
+export { hubEvents };
