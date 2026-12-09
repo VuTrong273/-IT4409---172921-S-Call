@@ -14,7 +14,10 @@ import { devRouter } from './routes/dev.js';
 import { friendsRouter, friendRequestsRouter } from './routes/friends.js';
 import { blocksRouter } from './routes/blocks.js';
 import { conversationsRouter } from './routes/conversations.js';
-import { conversationMessagesRouter, messagesRouter } from './routes/messages.js';
+import { attachmentsRouter, conversationMessagesRouter, messagesRouter } from './routes/messages.js';
+import { callsRouter } from './routes/calls.js';
+import { startAttachmentCleanup } from './services/attachments.js';
+import { endAllCalls, recoverStaleCalls } from './services/calls.js';
 import { flushPresence } from './services/presence.js';
 import { AppError } from './lib/errors.js';
 import { getClientIp } from './lib/ip.js';
@@ -220,6 +223,8 @@ api.use('/blocks', blocksRouter);
 api.use('/conversations/:conversationId', conversationMessagesRouter);
 api.use('/conversations', conversationsRouter);
 api.use('/messages', messagesRouter);
+api.use('/attachments', attachmentsRouter);
+api.use('/calls', callsRouter);
 api.use('/dev', devRouter);
 
 app.use('/api/v1', api);
@@ -292,6 +297,8 @@ attachWebSocket(server);
 
 server.listen(config.port, '0.0.0.0', () => {
   console.log(`[server] S-Call backend chạy ở cổng ${config.port} (APP_ENV=${config.appEnv})`);
+  startAttachmentCleanup();
+  recoverStaleCalls().catch((err) => console.error('[call] lỗi dọn cuộc gọi còn treo:', err.message));
 });
 
 // 9. Chặn sập tiến trình khi có lỗi bất đồng bộ chưa được bắt
@@ -305,11 +312,13 @@ process.on('uncaughtException', (err) => {
 
 // Tắt êm khi Docker gửi SIGTERM
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
+  process.on(signal, async () => {
     console.log(`[server] nhận ${signal}, đang dừng...`);
+    setTimeout(() => process.exit(1), 10_000).unref();
+    // Kết thúc cuộc gọi đang diễn ra (call.ended + tin hệ thống) trước khi đóng kết nối WebSocket
+    await endAllCalls().catch((err) => console.error('[call] lỗi kết thúc cuộc gọi khi dừng:', err.message));
     closeAllConnections();
     const flushed = flushPresence().catch((err) => console.error('[presence] lỗi ghi last_seen_at:', err.message));
     server.close(() => flushed.finally(() => pool.end().finally(() => process.exit(0))));
-    setTimeout(() => process.exit(1), 10_000).unref();
   });
 }

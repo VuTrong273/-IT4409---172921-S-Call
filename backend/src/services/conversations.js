@@ -239,14 +239,8 @@ export async function openDirect(userId, peerId) {
     ]);
     if (!peer[0]) throw errors.notFound('Không tìm thấy người dùng');
 
-    const { rows: blocked } = await db.query(
-      `SELECT 1 FROM user_blocks
-        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1) LIMIT 1`,
-      [userId, peerId]
-    );
-    if (blocked[0]) throw errors.forbidden('Không thể trò chuyện vì một trong hai người đã chặn người kia', 'USER_BLOCKED');
-
-    // Đã có hội thoại (kể cả khi đã hủy kết bạn): mở lại để xem lịch sử
+    // Đã có hội thoại (kể cả khi đã hủy kết bạn hoặc bị chặn): luôn mở lại được để xem lịch sử.
+    // Chặn chỉ ngăn tương tác (gửi tin, gọi), không ngăn xem.
     const { rows: existing } = await db.query(
       `SELECT c.id FROM conversations c
          JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = $1 AND m.left_at IS NULL
@@ -254,6 +248,13 @@ export async function openDirect(userId, peerId) {
       [userId, peerId]
     );
     if (existing[0]) return { id: existing[0].id, created: false };
+
+    const { rows: blocked } = await db.query(
+      `SELECT 1 FROM user_blocks
+        WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1) LIMIT 1`,
+      [userId, peerId]
+    );
+    if (blocked[0]) throw errors.forbidden('Không thể trò chuyện vì một trong hai người đã chặn người kia', 'USER_BLOCKED');
 
     if (!(await areFriends(db, userId, [peerId])).has(peerId)) {
       throw errors.forbidden('Chỉ nhắn tin được với bạn bè');

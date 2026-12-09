@@ -99,13 +99,17 @@ await Promise.all([sockB.next('connection.ready'), sockC.next('connection.ready'
   const patchDirect = await call('PATCH', `/conversations/${convAB}`, { token: A.token, body: { name: 'abc' } });
   check('Đổi tên hội thoại 1-1 -> 400', patchDirect.status === 400, patchDirect.data);
 
-  // Chặn: không mở được hội thoại
+  // Chặn chỉ ngăn tương tác: hội thoại 1-1 đã có vẫn mở lại được; chỉ không tạo được hội thoại mới
   await call('PUT', `/blocks/${A.id}`, { token: C.token });
-  const blocked = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: C.id } });
-  check('Bị chặn -> 403 USER_BLOCKED', blocked.status === 403 && blocked.data.code === 'USER_BLOCKED', blocked.data);
+  const reopen = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: C.id } });
+  check('Bị chặn: mở lại hội thoại 1-1 đã có -> 200', reopen.status === 200 && reopen.data.id === convAC, reopen.data);
   const stillListed = await call('GET', `/conversations/${convAC}`, { token: A.token });
   check('Hội thoại cũ vẫn còn để xem lại', stillListed.status === 200, stillListed.data);
   await call('DELETE', `/blocks/${A.id}`, { token: C.token });
+  await call('PUT', `/blocks/${A.id}`, { token: D.token });
+  const blockedNew = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: D.id } });
+  check('Bị chặn: tạo hội thoại mới -> 403 USER_BLOCKED', blockedNew.status === 403 && blockedNew.data.code === 'USER_BLOCKED', blockedNew.data);
+  await call('DELETE', `/blocks/${A.id}`, { token: D.token });
   await befriend(C, A);
 }
 

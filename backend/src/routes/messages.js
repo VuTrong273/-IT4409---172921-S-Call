@@ -1,10 +1,14 @@
 import { Router } from 'express';
+import { config } from '../config.js';
 import { errors } from '../lib/errors.js';
-import { asyncHandler } from '../lib/http.js';
+import { asyncHandler, parsePagination } from '../lib/http.js';
+import { singleFile } from '../lib/upload.js';
 import { createValidator, isUuid, requireObjectBody } from '../lib/validation.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireUnlocked, UNLOCK_HEADER } from '../middleware/unlock.js';
 import { isUnlocked } from '../services/conversations.js';
+import * as attachments from '../services/attachments.js';
+import { listConversationCalls } from '../services/calls.js';
 import * as messages from '../services/messages.js';
 
 // Tin nhắn qua REST (WebSocket là kênh chính, REST dùng để tải lịch sử và dự phòng).
@@ -85,6 +89,46 @@ conversationMessagesRouter.post(
     v.done();
     await messages.markRead(req.auth.userId, req.params.conversationId, lastReadMessageId, { canRead: canReadWith(req) });
     res.status(204).end();
+  })
+);
+
+// POST /conversations/{id}/attachments  (multipart: file ≤ MAX_UPLOAD_MB)
+conversationMessagesRouter.post(
+  '/attachments',
+  requireUnlocked,
+  singleFile(config.upload.maxFileMb),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await attachments.uploadAttachment(req.membership, req.file));
+  })
+);
+
+// GET /conversations/{id}/calls?page=&pageSize=  (lịch sử cuộc gọi, mới -> cũ)
+conversationMessagesRouter.get(
+  '/calls',
+  requireUnlocked,
+  asyncHandler(async (req, res) => {
+    res.json(await listConversationCalls(req.membership, parsePagination(req.query)));
+  })
+);
+
+// ----- /attachments/{attachmentId}/url -----
+export const attachmentsRouter = Router();
+attachmentsRouter.use(requireAuth, requireRole('user'));
+
+attachmentsRouter.get(
+  '/:attachmentId/url',
+  asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.attachmentId)) throw errors.notFound('Không tìm thấy tệp');
+    const disposition = req.query.disposition ?? 'inline';
+    if (disposition !== 'inline' && disposition !== 'attachment') {
+      throw errors.validation([{ field: 'disposition', message: 'disposition phải là inline hoặc attachment' }]);
+    }
+    res.json(
+      await attachments.attachmentUrl(req.auth.userId, req.params.attachmentId.toLowerCase(), {
+        disposition,
+        unlockToken: req.get(UNLOCK_HEADER),
+      })
+    );
   })
 );
 

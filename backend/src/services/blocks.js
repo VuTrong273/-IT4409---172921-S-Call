@@ -2,6 +2,7 @@ import { query, withTransaction } from '../db.js';
 import { errors } from '../lib/errors.js';
 import { pageResult } from '../lib/http.js';
 import { iso, userColumns, userSummary } from '../lib/serializers.js';
+import { endCallsBetween } from './calls.js';
 import { deleteFriendship, notifyFriendRemoved } from './friends.js';
 
 // Chặn người dùng (openapi: PUT/DELETE /blocks/{userId}, GET /blocks).
@@ -51,6 +52,7 @@ export async function blockUser(userId, targetId) {
   });
 
   if (unfriended) notifyFriendRemoved(userId, targetId);
+  await endCallsBetween(userId, targetId, userId); // đang gọi nhau -> kết thúc với endReason = blocked
 }
 
 export async function unblockUser(userId, targetId) {

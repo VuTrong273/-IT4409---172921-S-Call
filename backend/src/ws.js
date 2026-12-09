@@ -3,8 +3,10 @@ import { query } from './db.js';
 import { consumeWsTicket } from './lib/tokens.js';
 import { CLOSE, hub, hubEvents, send } from './realtime/hub.js';
 import './realtime/chat.js'; // đăng ký handler sự kiện chat
+import './realtime/calls.js'; // đăng ký handler sự kiện cuộc gọi
 import { dispatch } from './realtime/router.js';
 import { clearTypingOf } from './realtime/typing.js';
+import { onConnectionClosed as endCallsOfConnection } from './services/calls.js';
 import { onlineFriendIds } from './services/presence.js';
 import { loadAuthState } from './services/sessions.js';
 
@@ -96,6 +98,7 @@ export function attachWebSocket(server) {
       clearTimeout(timer);
       clearTypingOf(ws);
       hub.remove(ws);
+      if (ws.userId) endCallsOfConnection(ws); // sau hub.remove: biết người dùng còn kết nối khác hay không
     });
     ws.on('error', (err) => console.error('[ws] lỗi:', err.message));
 
