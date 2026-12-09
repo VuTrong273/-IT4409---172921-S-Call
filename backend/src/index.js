@@ -11,6 +11,11 @@ import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { usersRouter } from './routes/users.js';
 import { devRouter } from './routes/dev.js';
+import { friendsRouter, friendRequestsRouter } from './routes/friends.js';
+import { blocksRouter } from './routes/blocks.js';
+import { conversationsRouter } from './routes/conversations.js';
+import { conversationMessagesRouter, messagesRouter } from './routes/messages.js';
+import { flushPresence } from './services/presence.js';
 import { AppError } from './lib/errors.js';
 import { getClientIp } from './lib/ip.js';
 
@@ -209,6 +214,12 @@ api.use('/dev', (req, res, next) => {
 // ---- Router nghiệp vụ (mount SAU các rate limiter và chốt chặn /dev ở trên) ----
 api.use('/auth', authRouter);
 api.use('/users', usersRouter);
+api.use('/friends', friendsRouter);
+api.use('/friend-requests', friendRequestsRouter);
+api.use('/blocks', blocksRouter);
+api.use('/conversations/:conversationId', conversationMessagesRouter);
+api.use('/conversations', conversationsRouter);
+api.use('/messages', messagesRouter);
 api.use('/dev', devRouter);
 
 app.use('/api/v1', api);
@@ -297,7 +308,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     console.log(`[server] nhận ${signal}, đang dừng...`);
     closeAllConnections();
-    server.close(() => pool.end().finally(() => process.exit(0)));
+    const flushed = flushPresence().catch((err) => console.error('[presence] lỗi ghi last_seen_at:', err.message));
+    server.close(() => flushed.finally(() => pool.end().finally(() => process.exit(0))));
     setTimeout(() => process.exit(1), 10_000).unref();
   });
 }

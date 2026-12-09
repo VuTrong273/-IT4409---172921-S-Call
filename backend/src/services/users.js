@@ -7,6 +7,7 @@ import { PROFILE_COLUMNS, userProfile, userSummary } from '../lib/serializers.js
 import { hub } from '../realtime/hub.js';
 import { minio } from '../storage.js';
 import { assertNotDemoAccount, hashPassword, verifyPassword } from './accounts.js';
+import { forceOffline } from './presence.js';
 import { revokeSessions } from './sessions.js';
 
 const AVATAR_BUCKET = config.minio.bucketAvatars;
@@ -111,6 +112,7 @@ export async function deactivate(auth, password) {
     await revokeSessions(auth.userId, { db });
   });
   hub.terminateUser(auth.userId, 'deactivated');
+  forceOffline(auth.userId);
 }
 
 // ---------------------------------------------------------------------------

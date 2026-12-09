@@ -2,7 +2,10 @@ import { WebSocketServer } from 'ws';
 import { query } from './db.js';
 import { consumeWsTicket } from './lib/tokens.js';
 import { CLOSE, hub, hubEvents, send } from './realtime/hub.js';
+import './realtime/chat.js'; // đăng ký handler sự kiện chat
 import { dispatch } from './realtime/router.js';
+import { clearTypingOf } from './realtime/typing.js';
+import { onlineFriendIds } from './services/presence.js';
 import { loadAuthState } from './services/sessions.js';
 
 // WebSocket / Signaling. Giao thức đầy đủ: doc/[S-Call] asyncapi.yaml
@@ -19,12 +22,6 @@ const MAX_FRAME_BYTES = 64 * 1024;
 // Chống flood: tối đa 120 frame / 10 giây cho mỗi kết nối, vượt quá -> đóng 4004
 const FLOOD_WINDOW_MS = 10_000;
 const FLOOD_MAX_FRAMES = 120;
-
-/** Dữ liệu bổ sung cho connection.ready (presence gắn vào ở Chặng 2). */
-let readyExtras = async () => ({ onlineFriendIds: [] });
-export function setReadyExtras(fn) {
-  readyExtras = fn;
-}
 
 let wssRef = null;
 
@@ -97,6 +94,7 @@ export function attachWebSocket(server) {
     ws.on('pong', armHeartbeat);
     ws.on('close', () => {
       clearTimeout(timer);
+      clearTypingOf(ws);
       hub.remove(ws);
     });
     ws.on('error', (err) => console.error('[ws] lỗi:', err.message));
@@ -105,13 +103,16 @@ export function attachWebSocket(server) {
       .then(async (ok) => {
         if (!ok || ws.readyState !== ws.OPEN) return;
         hub.add(ws);
-        const extras = await readyExtras(ws.userId, ws.role).catch(() => ({ onlineFriendIds: [] }));
+        const friendsOnline = await onlineFriendIds(ws.userId).catch((err) => {
+          console.error('[ws] lỗi lấy bạn bè online:', err.message);
+          return [];
+        });
         send(ws, 'connection.ready', {
           userId: ws.userId,
           sessionId: ws.sessionId,
           serverTime: new Date().toISOString(),
           heartbeatIntervalSeconds: HEARTBEAT_INTERVAL_SECONDS,
-          onlineFriendIds: extras.onlineFriendIds ?? [],
+          onlineFriendIds: friendsOnline,
         });
         for (const raw of pending.splice(0)) handleFrame(raw);
       })

@@ -75,12 +75,13 @@ export function connectWithTicket(ticket) {
   const waiters = [];
   ws.on('message', (raw) => {
     const msg = JSON.parse(raw.toString());
-    events.push(msg);
-    for (const w of [...waiters]) {
-      if (w.match(msg)) {
-        waiters.splice(waiters.indexOf(w), 1);
-        w.resolve(msg);
-      }
+    // Một sự kiện chỉ giao cho một lần chờ; không ai chờ thì giữ lại trong `events`.
+    const w = waiters.find((x) => x.match(msg));
+    if (w) {
+      waiters.splice(waiters.indexOf(w), 1);
+      w.resolve(msg);
+    } else {
+      events.push(msg);
     }
   });
   const closed = new Promise((resolve) => ws.on('close', (code, reason) => resolve({ code, reason: reason.toString() })));
@@ -109,8 +110,9 @@ export function connectWithTicket(ticket) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Chờ tối đa `ms`; hết giờ (hoặc promise bị reject vì hết giờ chờ sự kiện) thì trả `fallback`. */
 export const withTimeout = (promise, ms, fallback = null) =>
-  Promise.race([promise, sleep(ms).then(() => fallback)]);
+  Promise.race([promise.catch(() => fallback), sleep(ms).then(() => fallback)]);
 
 /** PNG 1x1 hợp lệ. */
 export const TINY_PNG = Buffer.from(

@@ -1,3 +1,4 @@
+import { isOnline } from '../services/presence.js';
 import { avatarUrl } from '../storage.js';
 
 // Chuyển dòng CSDL (snake_case) sang schema của openapi.yaml (camelCase).
@@ -21,6 +22,19 @@ export function userSummary(row, prefix = '') {
     displayName: row[`${prefix}display_name`],
     avatarUrl: avatarUrl(row[`${prefix}avatar_object_key`]),
   };
+}
+
+/** Cột cho UserPresence (thêm status, last_seen_at). */
+export function presenceColumns(alias = 'u', prefix = '') {
+  return `${userColumns(alias, prefix)}, ${alias}.status AS ${prefix}status, ${alias}.last_seen_at AS ${prefix}last_seen_at`;
+}
+
+/** UserPresence: isOnline lấy từ sổ kết nối WebSocket; lastSeenAt chỉ có khi offline. */
+export function userPresence(row, prefix = '') {
+  const summary = userSummary(row, prefix);
+  if (!summary) return null;
+  const online = row[`${prefix}status`] === 'active' && isOnline(summary.id);
+  return { ...summary, isOnline: online, lastSeenAt: online ? null : iso(row[`${prefix}last_seen_at`]) };
 }
 
 export function userProfile(row) {
