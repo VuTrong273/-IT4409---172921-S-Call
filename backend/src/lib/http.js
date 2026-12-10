@@ -8,7 +8,8 @@ export function parsePagination(query = {}) {
   const page = query.page === undefined ? 1 : Number(query.page);
   const pageSize = query.pageSize === undefined ? 20 : Number(query.pageSize);
   const details = [];
-  if (!Number.isInteger(page) || page < 1) details.push({ field: 'page', message: 'page phải là số nguyên ≥ 1' });
+  // isSafeInteger: page quá lớn (1e20) sẽ ghép vào OFFSET dạng "2e+21" -> lỗi SQL 500
+  if (!Number.isSafeInteger(page) || page < 1) details.push({ field: 'page', message: 'page phải là số nguyên ≥ 1' });
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
     details.push({ field: 'pageSize', message: 'pageSize phải là số nguyên từ 1 đến 100' });
   }

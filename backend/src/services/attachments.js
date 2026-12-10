@@ -110,13 +110,3 @@ export async function cleanupOrphanAttachments({ batch = 500 } = {}) {
   await Promise.all(rows.map((r) => removeObjectQuietly(r.bucket, r.object_key)));
   return rows.length;
 }
-
-/** Chạy dọn dẹp mỗi giờ (lần đầu sau 1 phút). */
-export function startAttachmentCleanup() {
-  const run = () =>
-    cleanupOrphanAttachments()
-      .then((n) => n && console.log(`[cleanup] đã xóa ${n} tệp đính kèm chờ quá ${ORPHAN_TTL_HOURS} giờ`))
-      .catch((err) => console.error('[cleanup] lỗi dọn tệp:', err.message));
-  setTimeout(run, 60_000).unref();
-  setInterval(run, 60 * 60 * 1000).unref();
-}

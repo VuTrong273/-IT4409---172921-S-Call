@@ -469,6 +469,21 @@ export async function endCallsBetween(userA, userB, endedBy) {
   );
 }
 
+/** Tài khoản bị khóa / xóa: kết thúc ngay mọi cuộc gọi của người đó (không chờ kết nối lại). */
+export async function endCallsOfUser(userId) {
+  const states = [...active.values()].filter((s) => s.callerId === userId || s.calleeId === userId);
+  await Promise.all(
+    states.map((s) =>
+      finishCall(
+        s,
+        s.status === 'ongoing' || s.accepting
+          ? { status: 'ended', reason: 'disconnected' }
+          : { status: s.callerId === userId ? 'canceled' : 'missed', reason: 'disconnected' }
+      )
+    )
+  );
+}
+
 /** Tắt máy chủ: kết thúc mọi cuộc gọi đang diễn ra (gửi call.ended trước khi đóng kết nối). */
 export async function endAllCalls() {
   await Promise.all(

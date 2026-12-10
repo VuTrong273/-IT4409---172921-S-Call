@@ -168,16 +168,20 @@ async function latestSessionId(sessionId) {
   return rows[0]?.id ?? sessionId;
 }
 
-/** Tắt êm: đóng mọi kết nối với mã 1001 (client sẽ kết nối lại). */
-export function closeAllConnections() {
+/**
+ * Tắt êm: đóng mọi kết nối với mã 1001 (client sẽ kết nối lại).
+ * Chờ bắt tay đóng tối đa `timeoutMs` rồi cắt hẳn socket còn lại: qua nginx, kết nối phía backend
+ * có thể không tự đóng sau bắt tay, khiến server.close() chờ mãi.
+ */
+export async function closeAllConnections(timeoutMs = 2000) {
   if (!wssRef) return;
-  for (const ws of wssRef.clients) {
-    try {
-      ws.close(CLOSE.GOING_AWAY, 'Máy chủ khởi động lại');
-    } catch {
-      ws.terminate();
-    }
-  }
+  const clients = [...wssRef.clients];
+  const closed = Promise.all(clients.map((ws) => new Promise((resolve) => ws.once('close', resolve))));
+  for (const ws of clients) ws.close(CLOSE.GOING_AWAY, 'Máy chủ khởi động lại');
+  let timer;
+  await Promise.race([closed, new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  clearTimeout(timer);
+  for (const ws of wssRef.clients) ws.terminate();
 }
 
 export { hubEvents };

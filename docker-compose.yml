@@ -29,7 +29,7 @@ services:
       TZ: ${TZ:-Asia/Ho_Chi_Minh}
       PGTZ: ${TZ:-Asia/Ho_Chi_Minh}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432" # chỉ máy chủ truy cập (psql/debug)
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./database:/docker-entrypoint-initdb.d:ro
@@ -55,8 +55,9 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       TZ: ${TZ:-Asia/Ho_Chi_Minh}
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      # Chỉ máy chủ truy cập; trình duyệt tải tệp qua nginx (/avatars, /chat-files)
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - miniodata:/data
     healthcheck:
@@ -142,6 +143,8 @@ services:
       context: ./backend
       target: prod
     restart: unless-stopped
+    # Backend tự dừng an toàn trong tối đa 10 giây sau SIGTERM (kết thúc cuộc gọi, đóng WebSocket, ghi last_seen_at)
+    stop_grace_period: 15s
     depends_on:
       postgres:
         condition: service_healthy
@@ -158,7 +161,9 @@ services:
       MINIO_USE_SSL: "false"
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-${PUBLIC_URL}}
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      # Chỉ máy chủ gọi thẳng để debug; người dùng đi qua nginx (frontend). Mở ra LAN sẽ bỏ qua nginx/Cloudflare
+      # và cho phép giả header CF-Connecting-IP để lách giới hạn tốc độ.
+      - "127.0.0.1:${BACKEND_PORT:-3000}:3000"
 
   # ------------------------------------------------------------------
   # Frontend: NginX (file tĩnh React + reverse proxy). ĐIỂM VÀO DUY NHẤT.

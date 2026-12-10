@@ -21,7 +21,7 @@ Dự án BTL IT4409 - Nhóm 6. Tài liệu bám theo các tính năng trong *Pro
 và phân trang, khoá PIN, gọi thoại / video, chia sẻ màn hình và lịch sử cuộc gọi, quản trị hệ thống, quản trị Admin) và các
 yêu cầu phi chức năng (độ trễ, responsive, bảo mật).
 
-**Ngoài phạm vi:** gọi nhóm, ứng dụng native, newsfeed, mã hoá đầu cuối, gửi email thật qua SMTP.
+**Ngoài phạm vi:** gọi nhóm, ứng dụng native, newsfeed, mã hoá đầu cuối.
 
 **Quy ước cột:**
 
@@ -33,7 +33,8 @@ yêu cầu phi chức năng (độ trễ, responsive, bảo mật).
 | Liên quan | Endpoint REST (`openapi`) hoặc sự kiện WebSocket (`asyncapi`)                                                          |
 | Kết quả   | Cột trống để ghi **Pass / Fail** khi chạy kiểm thử (xem Phụ lục B)                                                     |
 
-Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tiền điều kiện chung: hệ thống đã chạy bằng
+Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tài khoản mẫu (email `@scall.local`, không có thật) không
+đổi / quên / đặt lại mật khẩu và không tự vô hiệu hoá được (`403`): các test đó dùng tài khoản thử `tester01` tạo ở AUTH-01 bằng email thật. Tiền điều kiện chung: hệ thống đã chạy bằng
 `docker compose up -d --build` trên DB mới (`docker compose down -v` trước đó) và truy cập `http://localhost:8080`.
 
 ## 2. Môi trường và dữ liệu kiểm thử
@@ -45,7 +46,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | Mạng        | LAN chung cho test chức năng; Wi-Fi + 4G cho test gọi khác mạng (cần TURN, README mục 8)               |
 | HTTPS       | Cloudflare Tunnel (README mục 7) cho test Camera/Mic trên điện thoại                                   |
 | Công cụ     | Trình duyệt DevTools (Network, WS), `psql`, Postman/curl, MinIO Console `:9001`, `docker compose logs` |
-| Chế độ mail | `MAIL_MODE=dev`, `APP_ENV=development`: OTP trả trong `debugOtp`, mail xem ở `GET /dev/emails`         |
+| Chế độ mail | Bản triển khai: `APP_ENV=production`, `MAIL_MODE=smtp`, OTP và cảnh báo gửi tới hộp thư thật. Chạy dev (`APP_ENV=development`, `MAIL_MODE=dev`): OTP trả trong `debugOtp`, mail xem ở `GET /dev/emails` |
 
 **Dữ liệu mẫu dùng trong test (`001_SeedData.sql`):**
 
@@ -72,9 +73,9 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 
 | ID      | Tên | Tiền điều kiện | Các bước | Kết quả mong đợi | Loại | Ưu tiên | Liên quan | Kết quả |
 |---------|---|---|---|---|---|---|---|---|
-| AUTH-01 | Đăng ký thành công | Chưa có tài khoản `tester01` | Mở trang Đăng ký, nhập Email `tester01@scall.local`, Username `tester01`, Họ tên `Tester Một`, Mật khẩu `Scall@2026`, bấm Đăng ký | Tạo tài khoản, hiển thị thông báo thành công/chuyển vào ứng dụng; DB có bản ghi `users` với `password_hash` bắt đầu `$2` (bcrypt), không lưu mật khẩu gốc | Đ | P1 | `POST /auth/register` | |
+| AUTH-01 | Đăng ký thành công | Chưa có tài khoản `tester01` | Mở trang Đăng ký, nhập Email thật của người kiểm thử (ví dụ `tester01@gmail.com`, dùng lại ở AUTH-17), Username `tester01`, Họ tên `Tester Một`, Mật khẩu `Scall@2026`, bấm Đăng ký | Tạo tài khoản, hiển thị thông báo thành công/chuyển vào ứng dụng; DB có bản ghi `users` với `password_hash` bắt đầu `$2` (bcrypt), không lưu mật khẩu gốc | Đ | P1 | `POST /auth/register` | |
 | AUTH-02 | Đăng ký thiếu trường bắt buộc | – | Bỏ trống lần lượt Email, Username, Họ tên, Mật khẩu rồi gửi | Mỗi trường trống đều báo lỗi `400` và thông báo tại ô tương ứng; không tạo tài khoản | S | P1 | `POST /auth/register` | |
-| AUTH-03 | Đăng ký trùng email/username | `minhanh` đã tồn tại | Đăng ký với Username `minhanh`; lặp lại với Email `minhanh@scall.local` | Báo lỗi `409` (trùng), không tạo thêm bản ghi | S | P1 | `POST /auth/register` | |
+| AUTH-03 | Đăng ký trùng email/username | `minhanh` đã tồn tại | Đăng ký với Username `minhanh`; lặp lại với Email của `tester01` (AUTH-01) | Báo lỗi `409` (trùng), không tạo thêm bản ghi. Email `@scall.local` bị từ chối `400` vì là tên miền tài khoản mẫu | S | P1 | `POST /auth/register` | |
 | AUTH-04 | Đăng ký định dạng sai | – | Email `abc`; Username có khoảng trắng/ký tự đặc biệt; mật khẩu quá ngắn | Báo lỗi validate `400` cho từng trường | S | P2 | `POST /auth/register` | |
 | AUTH-05 | Đăng nhập bằng Username | – | Đăng nhập `minhanh` / `Scall@2026` | Thành công, nhận access token, vào màn hình chat với dữ liệu mẫu của `minhanh` | Đ | P1 | `POST /auth/login` | |
 | AUTH-06 | Đăng nhập bằng Email | – | Đăng nhập `minhanh@scall.local` / `Scall@2026` | Thành công như AUTH-05 | Đ | P1 | `POST /auth/login` | |
@@ -84,11 +85,11 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | AUTH-10 | Duy trì phiên và refresh token | Đã đăng nhập | Tải lại trang (F5); chờ access token hết hạn rồi thao tác | Vẫn đăng nhập (dùng refresh token), không phải nhập lại mật khẩu | Đ | P2 | `POST /auth/refresh` | |
 | AUTH-11 | Đăng xuất | Đã đăng nhập | Bấm Đăng xuất; thử mở lại trang chat; thử dùng refresh token cũ | Về màn hình đăng nhập; refresh token cũ bị từ chối; WebSocket đóng | Đ | P1 | `POST /auth/logout` | |
 | AUTH-12 | Cập nhật hồ sơ | Đăng nhập `minhanh` | Đổi Họ tên và Giới thiệu ngắn, lưu, tải lại trang | Giá trị mới được lưu và hiển thị; bạn bè thấy tên mới | Đ | P2 | `PATCH /users/me` | |
-| AUTH-13 | Tải ảnh đại diện | Đăng nhập | Chọn ảnh PNG/JPG < 20MB làm ảnh đại diện | Ảnh mới hiển thị; object lưu trong bucket `avatars` của MinIO | Đ | P2 | `PUT /users/me/avatar` | |
-| AUTH-14 | Ảnh đại diện sai định dạng | Đăng nhập | Tải file `.exe`/`.pdf` làm ảnh đại diện | Từ chối với lỗi `400/415`, ảnh cũ giữ nguyên | S | P3 | `PUT /users/me/avatar` | |
-| AUTH-15 | Đổi mật khẩu | Đăng nhập một tài khoản thử (`tester01`) | Nhập mật khẩu cũ đúng, mật khẩu mới + xác nhận, lưu; đăng xuất và đăng nhập lại | Đăng nhập được bằng mật khẩu mới, mật khẩu cũ không còn hiệu lực | Đ | P2 | `PUT /users/me/password` | |
-| AUTH-16 | Đổi mật khẩu sai mật khẩu cũ | Đăng nhập | Nhập mật khẩu cũ sai | `400/401`, mật khẩu không đổi | S | P2 | `PUT /users/me/password` | |
-| AUTH-17 | Quên mật khẩu – nhận OTP | `quocbao` tồn tại | Chọn Quên mật khẩu, nhập `quocbao` (hoặc `quocbao@scall.local`); xem OTP trên màn hình (`debugOtp`) hoặc `/dev/emails` | Trả OTP 6 chữ số (dev), có bản ghi trong `email_outbox`, thông báo đã gửi mã | Đ | P1 | `POST /auth/forgot-password`, `GET /dev/emails` | |
+| AUTH-13 | Tải ảnh đại diện | Đăng nhập | Chọn ảnh PNG/JPG/WebP < 5MB (`AVATAR_MAX_MB`) làm ảnh đại diện | Ảnh mới hiển thị; object lưu trong bucket `avatars` của MinIO | Đ | P2 | `PUT /users/me/avatar` | |
+| AUTH-14 | Ảnh đại diện sai định dạng | Đăng nhập | Tải file `.exe`/`.pdf` làm ảnh đại diện; tải ảnh > 5MB | Từ chối với lỗi `415` (sai định dạng) / `413` (quá lớn), ảnh cũ giữ nguyên | S | P3 | `PUT /users/me/avatar` | |
+| AUTH-15 | Đổi mật khẩu | Đăng nhập một tài khoản thử (`tester01`) | Nhập mật khẩu cũ đúng, mật khẩu mới + xác nhận, lưu; đăng xuất và đăng nhập lại | Đăng nhập được bằng mật khẩu mới, mật khẩu cũ không còn hiệu lực | Đ | P2 | `PATCH /users/me/password` | |
+| AUTH-16 | Đổi mật khẩu sai mật khẩu cũ | Đăng nhập | Nhập mật khẩu cũ sai | `400/401`, mật khẩu không đổi | S | P2 | `PATCH /users/me/password` | |
+| AUTH-17 | Quên mật khẩu – nhận OTP | `tester01` (AUTH-01) dùng email thật | Chọn Quên mật khẩu, nhập `tester01` (hoặc email của `tester01`); mở hộp thư. Thử thêm với tài khoản mẫu `quocbao` | Thông báo đã gửi mã; hộp thư nhận OTP 6 chữ số; có bản ghi trong `email_outbox` (chạy dev: OTP trả trong `debugOtp` / `GET /dev/emails`). `quocbao` bị từ chối `403` (email tài khoản mẫu không có thật) | Đ | P1 | `POST /auth/forgot-password` | |
 | AUTH-18 | Quên mật khẩu – đặt lại thành công | Đã có OTP hợp lệ (AUTH-17) | Nhập Email, OTP, Mật khẩu mới, Xác nhận; đăng nhập lại | Đổi thành công; đăng nhập được bằng mật khẩu mới | Đ | P1 | `POST /auth/reset-password` | |
 | AUTH-19 | OTP sai/hết hạn/dùng lại | Đã có OTP | (a) nhập sai OTP 5 lần; (b) dùng OTP sau 10 phút; (c) dùng lại OTP đã dùng | Cả ba trường hợp bị từ chối; sai quá số lần cho phép thì OTP bị vô hiệu | S | P1 | `POST /auth/reset-password` | |
 | AUTH-20 | Quên mật khẩu – xác nhận không khớp | OTP hợp lệ | Mật khẩu mới ≠ Xác nhận | Báo lỗi, không đổi mật khẩu | S | P3 | `POST /auth/reset-password` | |
@@ -113,7 +114,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | FRD-10 | Danh sách bạn bè | Đăng nhập `minhanh` | Mở danh sách bạn bè | Thấy `quocbao`, `hoangnam`, `tuankiet`, `thutrang` (+ `phuongthao` nếu đã chấp nhận); mỗi người có trạng thái hoạt động | Đ | P1 | `GET /friends` | |
 | FRD-11 | Huỷ kết bạn | `minhanh` và `thutrang` là bạn | `minhanh` huỷ kết bạn với `thutrang` | Không còn trong danh sách bạn của cả hai; `thutrang` nhận `friend.removed` | Đ | P1 | `DELETE /friends/{userId}`, WS `friend.removed` | |
 | FRD-12 | Huỷ kết bạn vẫn giữ hội thoại | `minhanh` và `quocbao` có chat | `minhanh` huỷ kết bạn với `quocbao` (làm sau khi hoàn tất test khác với `quocbao`) | Lịch sử chat `minhanh`–`quocbao` vẫn còn đọc được (đúng PRD) | Đ | P1 | `DELETE /friends/{userId}` | |
-| FRD-13 | Chặn người dùng | `minhanh` và `tuankiet` là bạn | `minhanh` chặn `tuankiet` | Đồng thời huỷ kết bạn; `tuankiet` không nhắn/gọi được cho `minhanh`, không tìm thấy `minhanh` | Đ | P1 | `POST /blocks` | |
+| FRD-13 | Chặn người dùng | `minhanh` và `tuankiet` là bạn | `minhanh` chặn `tuankiet` | Đồng thời huỷ kết bạn; `tuankiet` không nhắn/gọi được cho `minhanh`, không tìm thấy `minhanh` | Đ | P1 | `PUT /blocks/{userId}` | |
 | FRD-14 | Người bị chặn gửi tin/gọi | Đã chặn (FRD-13) | `tuankiet` thử gửi tin nhắn và gọi cho `minhanh` | Bị từ chối (lỗi/ack lỗi), `minhanh` không nhận được tin hay cuộc gọi | S | P1 | WS `message.send`, `call.invite` | |
 | FRD-15 | Danh sách chặn và bỏ chặn | `minhanh` đã chặn `vantoan99` (seed) | Mở Danh sách chặn, thấy `vantoan99`, bấm Bỏ chặn | `vantoan99` biến khỏi danh sách; hai bên tìm thấy nhau trở lại (chưa là bạn) | Đ | P1 | `GET /blocks`, `DELETE /blocks/{userId}` | |
 
@@ -127,7 +128,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | PRS-04 | Mất kết nối đột ngột | `quocbao` online | Tắt mạng máy `quocbao` ~60 giây | Cơ chế ping/pong phát hiện, `quocbao` chuyển offline | Đ | P2 | WS `ping`/`pong` | |
 | PRS-05 | Tự kết nối lại | Đang mở chat | Ngắt rồi bật lại mạng | Giao diện tự kết nối lại, tin mới nhận đầy đủ (không phải tải lại trang) | Đ | P2 | WS `/ws` | |
 | PRS-06 | Kết nối WebSocket không có ticket | – | Mở `ws://localhost:8080/ws` không kèm ticket | Server đóng với mã `4001` | S | P1 | WS `/ws` | |
-| PRS-07 | Ticket dùng lại/hết hạn | Có ticket | Dùng cùng ticket lần hai hoặc sau khi hết hạn | Bị đóng (`4001`/`4003`) | S | P2 | `POST /auth/ws-ticket` | |
+| PRS-07 | Ticket dùng lại/hết hạn | Có ticket | Dùng cùng ticket lần hai hoặc sau khi hết hạn | Bị đóng với mã `4001` | S | P2 | `POST /auth/ws-ticket` | |
 
 ### 3.4 Nhắn tin 1 - 1 và nhóm (Tính năng 4)
 
@@ -178,11 +179,11 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | PIN-02 | PIN không hợp lệ | – | Nhập PIN 3 số, 5 số, có chữ | Bị từ chối (`400`), yêu cầu đúng 4 chữ số | S | P1 | `PUT …/pin` | |
 | PIN-03 | Che nội dung khi chưa mở khoá | PIN đang bật (seed: chat `minhanh`–`hoangnam`, PIN `1234`) | `minhanh` đăng nhập và bấm vào chat với `hoangnam` | Màn hình **che mờ** nội dung, yêu cầu nhập PIN; chưa gọi/hiển thị tin nhắn | Đ | P1 | `GET …/messages` | |
 | PIN-04 | Mở khoá bằng PIN đúng | Như PIN-03 | Nhập `1234` | Mở khoá, hiển thị tin nhắn; API trả unlock token | Đ | P1 | `POST …/pin/verify`, WS `conversation.unlock` | |
-| PIN-05 | API không cho đọc tin khi chưa mở khoá | Chat khoá, chưa verify | Gọi `GET …/messages` của chat `minhanh`–`hoangnam` không có unlock token | `403` (mã lỗi "conversation locked") | S | P1 | `GET …/messages` | |
+| PIN-05 | API không cho đọc tin khi chưa mở khoá | Chat khoá, chưa verify | Gọi `GET …/messages` của chat `minhanh`–`hoangnam` không có unlock token | `423 CONVERSATION_LOCKED` | S | P1 | `GET …/messages` | |
 | PIN-06 | Nhập sai PIN | Chat khoá | Nhập `0000` | Báo sai PIN, hiển thị số lần còn lại | S | P1 | `POST …/pin/verify` | |
 | PIN-07 | Sai quá 5 lần – khoá 5 phút | Chat khoá | Nhập sai PIN 5 lần liên tiếp rồi thử nhập **đúng** PIN | Từ chối với thời gian chờ còn lại (`429/423`); sau đúng 5 phút nhập đúng PIN mới mở được | S | P1 | `POST …/pin/verify` | |
-| PIN-08 | Khoá lại thủ công | Đã mở khoá | Bấm Khoá lại hoặc đóng chat | Lần sau mở lại phải nhập PIN; unlock token cũ không còn dùng được | Đ | P2 | WS `conversation.lock` | |
-| PIN-09 | Tắt PIN | Chat đang khoá, đã mở | Cài đặt → Tắt khoá, nhập PIN đúng | Chat không còn khoá; PIN sai thì không tắt được | Đ/S | P2 | `POST …/pin/disable` | |
+| PIN-08 | Khoá lại thủ công | Đã mở khoá | Bấm Khoá lại hoặc đóng chat | Lần sau mở lại phải nhập PIN (giao diện bỏ unlock token); WebSocket gửi tin mới của hội thoại với `locked = true`, không kèm nội dung. Unlock token chỉ hết hiệu lực khi quá hạn (15 phút) hoặc khi đổi / tắt PIN | Đ | P2 | WS `conversation.lock` | |
+| PIN-09 | Tắt PIN | Chat đang khoá, đã mở | Cài đặt → Tắt khoá, nhập PIN đúng (hoặc mật khẩu tài khoản nếu quên PIN) | Chat không còn khoá; PIN sai thì không tắt được | Đ/S | P2 | `POST …/pin/disable` | |
 | PIN-10 | Khoá chỉ áp dụng cho người đặt | `minhanh` đặt PIN với `hoangnam` | Đăng nhập `hoangnam`, mở chat với `minhanh` | `hoangnam` xem bình thường (PIN là riêng từng người dùng) | Đ | P2 | `GET …/messages` | |
 | PIN-11 | Tin mới tới chat đang khoá | Chat `minhanh`–`hoangnam` đang khoá ở máy `minhanh` | `hoangnam` gửi tin | Danh sách hiển thị huy hiệu chưa đọc nhưng **không** lộ nội dung xem trước | Đ | P2 | WS `message.new` | |
 
@@ -198,7 +199,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | CALL-04 | Bật/tắt Camera | Đang gọi video | `minhanh` tắt rồi bật Camera | Bên kia thấy khung hình đen/avatar khi tắt, hình trở lại khi bật | Đ | P1 | WS `call.media_state` | |
 | CALL-05 | Kết thúc cuộc gọi | Đang trong cuộc gọi | Một bên bấm Kết thúc | Cả hai bên đóng màn hình gọi, giải phóng Camera/Mic (đèn camera tắt) | Đ | P1 | WS `call.end`, `call.ended` | |
 | CALL-06 | Từ chối cuộc gọi | `quocbao` đang nhận cuộc gọi đến | `quocbao` bấm Từ chối | `minhanh` thấy "Bị từ chối"; trong chat có tin hệ thống tương ứng | Đ | P1 | WS `call.reject`, `call.ended` | |
-| CALL-07 | Người gọi huỷ trước khi bắt máy | `minhanh` đang gọi, `quocbao` đang đổ chuông | `minhanh` bấm huỷ | Hộp thoại đổ chuông của `quocbao` biến mất; ghi nhận cuộc gọi nhỡ | Đ | P2 | WS `call.cancel` | |
+| CALL-07 | Người gọi huỷ trước khi bắt máy | `minhanh` đang gọi, `quocbao` đang đổ chuông | `minhanh` bấm huỷ | Hộp thoại đổ chuông của `quocbao` biến mất; cuộc gọi có trạng thái đã huỷ (`canceled`) và tin hệ thống trong chat | Đ | P2 | WS `call.cancel` | |
 | CALL-08 | Không trả lời quá 30 giây – nhỡ | `quocbao` online | `minhanh` gọi và `quocbao` không phản hồi | Sau 30 giây cuộc gọi tự kết thúc "nhỡ"; tin hệ thống "Cuộc gọi nhỡ" trong chat | Đ | P1 | WS `call.ended` (`missed`) | |
 | CALL-09 | Người nhận offline | `quocbao` đã đóng tab | `minhanh` gọi `quocbao` | Hệ thống báo không liên lạc được/nhỡ ngay (theo PRD), có tin hệ thống | Đ | P1 | WS `call.invite` | |
 | CALL-10 | Đang bận cuộc gọi khác | `quocbao` đang trong cuộc gọi với `hoangnam` | `minhanh` gọi `quocbao` | Nhận phản hồi bận/từ chối tự động, không làm gián đoạn cuộc gọi hiện tại | S | P2 | WS `call.invite` | |
@@ -207,7 +208,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | CALL-13 | Nghe máy ở nhiều tab/thiết bị | `quocbao` đăng nhập 2 thiết bị | `minhanh` gọi; `quocbao` nghe máy ở thiết bị 1 | Thiết bị 2 ngừng đổ chuông (`call.handled_elsewhere`) | Đ | P2 | WS `call.handled_elsewhere` | |
 | CALL-14 | Gọi khác mạng (Wi-Fi ↔ 4G) | HTTPS qua Cloudflare Tunnel, TURN đã cấu hình | Máy tính (Wi-Fi) gọi video điện thoại (4G) | Kết nối thành công, thời gian thiết lập < 3 giây, hình/tiếng thông suốt; ICE chọn ứng viên `relay` khi cần | Đ | P1 | `GET /calls/ice-servers` | |
 | CALL-15 | Lấy cấu hình ICE cần đăng nhập | – | Gọi `GET /calls/ice-servers` không token; có token | Không token: `401`; có token: trả `iceServers` gồm STUN và TURN với credential tạm thời | Đ/S | P1 | `GET /calls/ice-servers` | |
-| CALL-16 | Credential TURN hết hạn | Credential đã quá TTL | Dùng lại credential cũ tại coturn | TURN từ chối xác thực; client lấy credential mới và gọi lại được | S | P3 | `GET /calls/ice-servers` | |
+| CALL-16 | Credential TURN hết hạn | `TURN_MODE=coturn`, credential đã quá TTL (bỏ qua khi dùng Metered: Metered tự quản lý credential) | Dùng lại credential cũ tại coturn | TURN từ chối xác thực; client lấy credential mới và gọi lại được | S | P3 | `GET /calls/ice-servers` | |
 | CALL-17 | Mất kết nối giữa cuộc gọi | Đang gọi | Ngắt mạng một bên < 10s rồi nối lại; ngắt > 10s | < 10s: tự khôi phục; > 10s: cuộc gọi kết thúc với lý do mất kết nối | S | P2 | `CALL_RECONNECT_GRACE_SECONDS` | |
 | CALL-18 | Không có gọi nhóm | Mở nhóm **BTL Web 36** | Tìm nút gọi trong nhóm | Không có nút gọi (ngoài phạm vi PRD); gọi qua API nhóm bị từ chối | S | P3 | WS `call.invite` | |
 
@@ -233,7 +234,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | ADM-04 | Khoá tài khoản | `quocbao` đang online | `admin` Khoá `quocbao` | `quocbao` bị **ngắt WebSocket ngay lập tức** (`session.terminated`), không đăng nhập lại được (AUTH-09); ghi nhật ký | Đ | P1 | `POST /admin/users/{id}/ban`, WS `session.terminated` | |
 | ADM-05 | Mở khoá tài khoản | `quockhanh` đang `banned` (seed) | `admin` Mở khoá `quockhanh`; đăng nhập `quockhanh` | Đăng nhập được | Đ | P1 | `POST /admin/users/{id}/unban` | |
 | ADM-06 | Xoá tài khoản (xoá mềm + ẩn danh) | Có tài khoản thử `tester01` | `admin` xoá `tester01` | `status=deleted`, email/username/tên bị ẩn danh trong DB; tin cũ hiển thị "Người dùng đã xóa"; không đăng nhập/tìm thấy được | Đ | P1 | `DELETE /admin/users/{id}` | |
-| ADM-07 | Xem nhật ký thao tác | Đã làm ADM-04..06; đăng nhập `superadmin` (OpenAPI giới hạn `GET /admin/audit-logs` cho Super Admin, xem ghi chú đối chiếu ở mục 5) | Mở Nhật ký (audit log) | Có đủ bản ghi hành động, người thực hiện, đối tượng, thời gian, IP; lọc/phân trang được | Đ | P1 | `GET /admin/audit-logs` | |
+| ADM-07 | Xem nhật ký thao tác | Đã làm ADM-04..06; đăng nhập `superadmin` (`GET /admin/audit-logs` chỉ dành cho Super Admin) | Mở Nhật ký (audit log) | Có đủ bản ghi hành động, người thực hiện, đối tượng, thời gian, IP; lọc/phân trang được | Đ | P1 | `GET /admin/audit-logs` | |
 | ADM-08 | User thường không vào được admin | Đăng nhập `minhanh` | Gọi `GET /admin/stats`, mở `/admin` | `403`, giao diện không hiển thị menu admin | S | P1 | mọi `/admin/*` | |
 | ADM-09 | Admin không khoá/xoá được Admin khác hoặc Super Admin | Đăng nhập `admin` | Khoá/xoá `superadmin` hoặc Admin khác (OpenAPI: ban/delete chỉ áp dụng cho role `user`) | Bị từ chối (`403`/`409`), tài khoản đích không đổi | S | P1 | `POST …/ban`, `DELETE …` | |
 | ADM-10 | Admin không tạo/xoá Admin | Đăng nhập `admin` | Gọi `POST /admin/admins` | `403` (chỉ Super Admin) | S | P1 | `POST /admin/admins` | |
@@ -242,8 +243,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 
 | ID | Tên | Tiền điều kiện | Các bước | Kết quả mong đợi | Loại | Ưu tiên | Liên quan | Kết quả |
 |---|---|---|---|---|---|---|---|---|
-| SAD-01 | Cảnh báo khi Super Admin đăng nhập | Đăng nhập `superadmin` | Đăng nhập `superadmin` / `Scall@2026`; mở `GET /dev/emails` hoặc màn hình mail dev | Có email cảnh báo đăng nhập (kèm thời gian, IP) gửi tới email của tài khoản; hiện ngay trên màn hình ở môi trường dev | Đ | P1 | `POST /auth/login`, `GET /dev/emails` | |
-| SAD-02 | Quyền hạn của Super Admin | Đăng nhập `superadmin` | Thực hiện ADM-01, ADM-03, ADM-04, ADM-07 | Theo PRD: Super Admin kế thừa quyền Admin nên đều làm được. Ghi lại kết quả thực tế để đối chiếu với `x-roles` trong OpenAPI (ghi chú ở mục 5) | Đ | P1 | `/admin/*` | |
+| SAD-01 | Cảnh báo khi Super Admin đăng nhập | Email của `superadmin` là hộp thư thật | Đăng nhập `superadmin` / `Scall@2026`; mở hộp thư của Super Admin | Hộp thư nhận email cảnh báo đăng nhập (kèm thời gian, IP). Chạy dev: xem ở `GET /dev/emails` | Đ | P1 | `POST /auth/login` | |
+| SAD-02 | Quyền hạn của Super Admin | Đăng nhập `superadmin` | Thực hiện ADM-01, ADM-03, ADM-04, ADM-07 | Đều làm được: Super Admin kế thừa mọi quyền Admin (PRD, OpenAPI) | Đ | P1 | `/admin/*` | |
 | SAD-03 | Tạo tài khoản Admin | Đăng nhập `superadmin` | Nhập Email, Username, Họ tên, Mật khẩu → Tạo; đăng nhập bằng tài khoản mới | Tạo được Admin (`role=admin`); đăng nhập và có quyền quản trị; ghi nhật ký | Đ | P1 | `POST /admin/admins` | |
 | SAD-04 | Tạo Admin thiếu/trùng thông tin | Đăng nhập `superadmin` | Bỏ trống trường; dùng Username đã có | Lỗi `400`/`409` | S | P2 | `POST /admin/admins` | |
 | SAD-05 | Đổi mật khẩu Admin không cần OTP | Có Admin `adminnew` | `superadmin` đổi mật khẩu cho `adminnew` | Đổi được ngay, không yêu cầu OTP; `adminnew` đăng nhập bằng mật khẩu mới | Đ | P1 | `PUT /admin/admins/{id}/password` | |
@@ -299,7 +300,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 | NFR-24 | Khởi động lại giữ dữ liệu | `docker compose restart` hoặc `down` rồi `up` (không `-v`) | Dữ liệu (tin nhắn, tài khoản, file) còn nguyên | P1 | |
 | NFR-25 | Backend hồi phục khi DB/MinIO sập tạm | `docker compose stop postgres`, rồi `start` | `/health` báo `down` rồi trở lại `up`; backend không crash vĩnh viễn | P2 | |
 | NFR-26 | Cloudflare Tunnel | Làm theo README mục 7 | Truy cập qua tên miền HTTPS, WebSocket và tải file hoạt động | P1 | |
-| NFR-27 | Coturn hoạt động | Trickle ICE test với credential từ API | Có ứng viên `relay` | P1 | |
+| NFR-27 | TURN hoạt động (Metered hoặc Coturn theo `TURN_MODE`) | Trickle ICE test với credential từ API | Có ứng viên `relay` | P1 | |
 
 ---
 
@@ -322,6 +323,10 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Ti�
 
 **Ghi chú đối chiếu PRD và OpenAPI (thống nhất trước khi kiểm thử):**
 
+- Tài khoản mẫu `@scall.local` (email không có thật): đổi / quên / đặt lại mật khẩu và tự vô hiệu hoá trả `403`; đăng ký bằng tên miền này trả `400`. Các test liên quan dùng `tester01` (email thật). Tài khoản mẫu vẫn đặt / đổi / tắt PIN và đăng nhập lại để kích hoạt (`dinhkhoa`) bình thường.
+- Bản triển khai chạy `APP_ENV=production`, `MAIL_MODE=smtp`: OTP và cảnh báo Super Admin gửi qua email thật; `GET /dev/emails` trả `404` và không có `debugOtp` (NFR-22).
+- Super Admin kế thừa mọi quyền Admin; `GET /admin/audit-logs` và `/admin/admins/*` chỉ dành cho Super Admin.
+- Chặn chỉ ngăn **tương tác** (gửi tin, gọi, tạo hội thoại mới): hai bên vẫn mở lại được hội thoại 1-1 cũ, xem lịch sử và tệp cũ.
 - PRD ghi giới hạn file **20MB** (`MAX_UPLOAD_MB=20`). Nginx cho phép body tối đa 25MB (dư phần overhead multipart), nên backend phải là nơi chặn file > 20MB (MSG-19).
 
 ---
@@ -332,15 +337,15 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 
 1. `docker compose down -v && docker compose --profile tunnel up -d --build` (hoặc `up -d` nếu chỉ demo localhost); chờ tất cả `healthy`.
 2. Mở sẵn **2 trình duyệt / profile khác nhau** (hoặc 1 máy tính + 1 điện thoại qua HTTPS): máy A đăng nhập `minhanh`, máy B đăng nhập `quocbao`.
-3. Cấp trước quyền Camera / Mic cho trang. Mở sẵn `GET /dev/emails` ở một tab.
+3. Cấp trước quyền Camera / Mic cho trang. Mở sẵn hộp thư dùng cho `demo01` và hộp thư của Super Admin.
 4. Với demo gọi khác mạng: điện thoại dùng 4G, máy tính dùng Wi-Fi, TURN đã kiểm tra bằng NFR-27.
 5. Dự phòng: ghi sẵn lệnh reset dữ liệu `docker compose down -v` (đưa dữ liệu về trạng thái ban đầu giữa các lần chạy thử).
 
 | Bước | Nội dung thao tác | Tài khoản | Điểm nhấn / Test case |
 |---|---|---|---|
 | 1 | Giới thiệu kiến trúc (sơ đồ README), chạy `docker compose ps` cho thấy đủ 5 service chạy trong 1 lệnh | – | NFR-23 |
-| 2 | **Đăng ký** tài khoản mới `demo01`, đăng xuất, đăng nhập lại | `demo01` | AUTH-01, AUTH-05 |
-| 3 | **Quên mật khẩu**: nhập `quocbao`, OTP hiện ngay trên màn hình (`debugOtp`/mail dev) → đặt lại và đăng nhập (reset về `Scall@2026` để demo tiếp) | `quocbao` | AUTH-17, AUTH-18 |
+| 2 | **Đăng ký** tài khoản mới `demo01` bằng email thật, đăng xuất, đăng nhập lại | `demo01` | AUTH-01, AUTH-05 |
+| 3 | **Quên mật khẩu**: nhập `demo01`, lấy OTP trong hộp thư → đặt lại và đăng nhập. Tài khoản mẫu (`quocbao`) bị từ chối vì email không có thật | `demo01` | AUTH-17, AUTH-18 |
 | 4 | **Tìm & kết bạn**: tìm `giahuy` bằng email; `minhanh` gửi lời mời → `giahuy` nhận realtime và chấp nhận; `phuongthao` có sẵn lời mời tới `minhanh` → chấp nhận; **chặn** `vantoan99` đã có sẵn trong danh sách chặn, thử bỏ chặn | `minhanh`, `giahuy`, `phuongthao` | FRD-01, 05, 07, 15 |
 | 5 | **Online/Offline**: `quocbao` đóng tab → `minhanh` thấy chuyển offline + "Truy cập lần cuối"; mở lại → xanh | `minhanh`, `quocbao` | PRS-01, PRS-02 |
 | 6 | **Nhắn tin realtime**: gửi văn bản, emoji; hiển thị "Đang soạn tin…", "Đã xem"; **thu hồi** tin; gửi **ảnh** (`memechongheorach.png`) và file **PDF/ZIP** (`bao-cao-tuan-5.pdf`, `source-code.zip`), tải về | `minhanh`, `quocbao` | MSG-01, 04, 05, 07, 17, 18 |
@@ -351,7 +356,7 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 | 11 | **Gọi nhỡ/từ chối**: `minhanh` gọi `quocbao`, `quocbao` từ chối; gọi lần nữa, không nghe (30s) → "Cuộc gọi nhỡ"; xem **lịch sử cuộc gọi** có sẵn của chat `minhanh`–`quocbao` (03:15) | `minhanh`, `quocbao` | CALL-06, 08, HIS-05, 06 |
 | 12 | **Responsive**: thu nhỏ cửa sổ hoặc dùng điện thoại → 1 cột, chuyển danh sách ↔ chat | – | NFR-07, 08 |
 | 13 | **Admin**: đăng nhập `admin` → Dashboard thống kê; tìm `quocbao`, **Khoá** (`quocbao` bị ngắt ngay), **Mở khoá**; mở khoá `quockhanh` (đang bị khoá) | `admin`, `quocbao`, `quockhanh` | ADM-01, 03, 04, 05, AUTH-09 |
-| 14 | **Super Admin**: đăng nhập `superadmin` → mail cảnh báo hiện ngay; **tạo Admin mới**, đổi mật khẩu không cần OTP, xoá Admin, xem **nhật ký thao tác** (thấy các lần khoá/mở khoá ở bước 13) | `superadmin` | SAD-01, 03, 05, 06, ADM-07 |
+| 14 | **Super Admin**: đăng nhập `superadmin` → mail cảnh báo tới hộp thư; **tạo Admin mới**, đổi mật khẩu không cần OTP, xoá Admin, xem **nhật ký thao tác** (thấy các lần khoá/mở khoá ở bước 13) | `superadmin` | SAD-01, 03, 05, 06, ADM-07 |
 | 15 | **Tự vô hiệu hoá**: `dinhkhoa` (đã vô hiệu) đăng nhập → tài khoản hoạt động trở lại | `dinhkhoa` | AUTH-22 |
 | 16 | Tổng kết: Docker Compose, Cloudflare Tunnel (HTTPS), Coturn, test case | – | NFR-15, 26, 27 |
 

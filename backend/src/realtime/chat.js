@@ -99,8 +99,7 @@ on('typing.update', async (ctx, data) => {
     rows.map((r) => r.user_id),
     data.isTyping
   );
-  return {};
-});
+}, { ack: false }); // asyncapi: typing.update không có ack (lỗi vẫn trả `error`)
 
 on('conversation.unlock', async (ctx, data) => {
   requireUser(ctx);
