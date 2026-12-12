@@ -16,12 +16,7 @@ export default function LoginPage() {
     <main className="login-layout">
       <BrandPanel t={t} />
       <section className="login-form-panel">
-        <div className="login-topbar">
-          <Link to="/" className="login-mobile-logo"><img src="/favicon.svg" alt="" />S-Call</Link>
-          <Link to="/" className="login-home-link">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h14" /></svg>{t('Trang chủ')}
-          </Link>
-        </div>
+        <div className="login-mobile-logo"><img src="/favicon.svg" alt="" />S-Call</div>
         <div className="login-form-content">
           <h2 className="login-title">{t('Đăng nhập vào S-Call')}</h2>
           <div className="login-form-body">

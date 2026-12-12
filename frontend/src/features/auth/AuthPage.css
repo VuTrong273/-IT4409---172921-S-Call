@@ -5,7 +5,7 @@
 .auth-visually-hidden { @apply sr-only; }
 .auth-label { @apply mb-2 block text-sm font-medium text-on-surface-variant; }
 .auth-input { @apply w-full h-[52px] rounded-xl border border-outline-variant bg-white px-4 py-3 text-sm text-on-surface transition-colors placeholder:text-secondary; }
-.auth-input:focus, .auth-input:focus-visible { border-color: var(--color-primary-container); outline: none; box-shadow: none; }
+.auth-input:focus, .auth-input:focus-visible { border-color: var(--scall-blue-logo); outline: none; box-shadow: none; }
 .auth-input[aria-invalid="true"] { border-color: var(--color-error); }
 .auth-input::-ms-reveal, .auth-input::-ms-clear { display: none; }
 .auth-password-control { position: relative; }

@@ -2,6 +2,7 @@ import { translateWorkspace as t } from './workspaceLanguage.js';
 import { useLanguage } from '../../app/useLanguage.js';
 import { useLocation, useNavigate } from 'react-router';
 import { WORKSPACE_PATHS } from '../../app/workspaceRoutes.js';
+import useScrollIndicator from '../../components/useScrollIndicator.js';
 import FriendsWorkspace from '../friends/FriendsWorkspace.jsx';
 import useFriends from '../friends/hooks/useFriends.js';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
@@ -67,7 +68,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const currentCall = calls.current;
   const latestCall = calls.history[0];
   const recordedCall = useRef(null);
-  const scrollTimers = useRef(new Map());
+  const showScrollbar = useScrollIndicator();
   const sidebarNoticeTimers = useRef(new Map());
   const { profile, saveProfile } = useProfile();
   const [filter, setFilter] = useState('');
@@ -141,14 +142,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }, [latestCall, chat.recordCall]);
 
   useEffect(() => {
-    const timers = scrollTimers.current;
     const pendingNotices = sidebarNoticeTimers.current;
     return () => {
-      for (const [element, timer] of timers) {
-        clearTimeout(timer);
-        element.classList.remove('is-scrolling');
-      }
-      timers.clear();
       for (const { timer } of pendingNotices.values()) clearTimeout(timer);
       pendingNotices.clear();
     };
@@ -441,18 +436,6 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setImage(null);
     setReplyToId(null);
     showSidebarNotice(t("Đã xóa lịch sử trò chuyện."), 'trash', { snapshot });
-  }
-
-  function showScrollbar(event) {
-    const element = event.target;
-    if (!(element instanceof HTMLElement)) return;
-    const timers = scrollTimers.current;
-    clearTimeout(timers.get(element));
-    element.classList.add('is-scrolling');
-    timers.set(element, setTimeout(() => {
-      element.classList.remove('is-scrolling');
-      timers.delete(element);
-    }, 550));
   }
 
   const profileNotices = ownProfileOpen ? sidebarNotices.filter((item) => item.inProfile) : [];

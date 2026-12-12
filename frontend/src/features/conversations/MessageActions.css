@@ -93,9 +93,10 @@
 .chat-pinned-list .chat-pinned-message { min-height: 42px; padding-inline: 9px; }
 .chat-dialog.chat-message-action-dialog { max-height: 85dvh; }
 .chat-message-forward-preview { margin-block: 12px; padding: 10px; border-radius: 8px; background: var(--chat-soft); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 100px; overflow: auto; }
-.chat-message-forward-preview img { display: block; max-height: 56px; max-width: 100%; margin-bottom: 4px; border-radius: 6px; object-fit: contain; }
+.chat-message-forward-preview img { display: block; max-height: 56px; max-width: 100%; border-radius: 6px; object-fit: contain; }
 .chat-forward-search { display: grid; gap: 4px; }
 .chat-forward-search input { min-width: 0; padding: 8px 10px; border: 1px solid var(--chat-border); border-radius: 8px; background: var(--chat-panel); }
+.chat-forward-search input:focus { border-color: var(--chat-highlight); outline: none; }
 .chat-forward-contacts { min-width: 0; max-height: 210px; margin-block: 12px; overflow: auto; }
 .chat-forward-contacts legend { margin-bottom: 4px; font-weight: 600; }
 .chat-forward-contacts label { display: flex; min-height: 44px; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }

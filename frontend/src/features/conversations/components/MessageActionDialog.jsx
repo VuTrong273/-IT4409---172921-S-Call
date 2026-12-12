@@ -17,8 +17,9 @@ export default function MessageActionDialog({ message, contacts, onConfirm, onCl
       if (recipient) onConfirm(recipient);
     }}>
       <section className="chat-message-forward-preview" aria-label={t("Tin nhắn chuyển tiếp")}>
-        {message.kind === 'image' && message.url && <img src={message.url} alt="" />}
-        {messageExcerpt(message)}
+        {message.kind === 'image'
+          ? (message.url ? <img src={message.url} alt={t("Ảnh đính kèm")} /> : t("Ảnh đính kèm"))
+          : messageExcerpt(message)}
       </section>
       <label className="chat-forward-search">{t("Tìm bạn bè")}<input ref={initialFocus} placeholder={t("Nhập tên hoặc tên đăng nhập")} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <fieldset className="chat-forward-contacts">

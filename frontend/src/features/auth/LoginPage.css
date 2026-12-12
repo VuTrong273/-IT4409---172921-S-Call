@@ -10,10 +10,8 @@
 .login-brand-title span { color: var(--color-primary-container); }
 .login-brand-image { @apply mx-auto w-full max-w-[620px] object-contain; }
 .login-form-panel { @apply flex min-h-[calc(100svh-85px)] flex-col px-5 py-6 sm:px-8 xl:px-12; }
-.login-topbar { @apply flex items-center justify-between lg:justify-end; }
 .login-mobile-logo { @apply flex items-center gap-2 text-sm font-bold text-on-surface lg:hidden; }
 .login-mobile-logo img { width: 2rem; height: 2rem; }
-.login-home-link { @apply inline-flex min-h-10 items-center gap-2 rounded-full border border-outline-variant/60 bg-white px-4 py-2 text-sm font-medium text-secondary transition hover:border-primary-container hover:bg-primary-fixed/50 hover:text-primary; }
 .login-form-content { @apply m-auto w-full max-w-[620px] py-10; }
 .login-title { @apply text-xl font-semibold tracking-tight text-on-surface; }
 .login-form-body { margin-top: 1.5rem; }

@@ -37,7 +37,7 @@
 .profile-gender label { display: flex; align-items: center; gap: 8px; margin-right: 10px; }
 .profile-gender input { width: 17px; height: 17px; accent-color: var(--chat-accent); }
 .profile-birthday select { flex: 1; min-width: 0; height: 44px; padding-inline: 12px; border: 1px solid var(--chat-border); border-radius: 5px; background: var(--chat-card); color: var(--chat-text); font: inherit; }
-.profile-birthday select:focus-visible { outline: none; border-color: var(--chat-accent); }
+.profile-birthday select:focus-visible { outline: none; border-color: var(--chat-highlight); }
 @supports (appearance: base-select) {
   .profile-birthday select, .profile-birthday select::picker(select) { appearance: base-select; }
   .profile-birthday select { align-items: center; }

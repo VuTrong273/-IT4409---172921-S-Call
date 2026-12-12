@@ -1,4 +1,4 @@
-import { WORKSPACE_PATHS } from '../../../app/workspaceRoutes.js';
+import { roleHome } from '../../../app/workspaceRoutes.js';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api.js';
@@ -51,7 +51,7 @@ export default function useAuthForm(mode) {
         : { identifier: values.identifier.trim(), password: values.password };
       const result = (!isRegister && demoLogin(body.identifier, body.password)) || await api(isRegister ? '/auth/register' : '/auth/login', { method: 'POST', body });
       signIn(result);
-      navigate(WORKSPACE_PATHS.chat);
+      navigate(roleHome(result.user.role));
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
     } finally {

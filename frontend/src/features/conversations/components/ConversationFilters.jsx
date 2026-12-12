@@ -37,7 +37,7 @@ function monthFor(key) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
 
-function DateFilter({ range, presetKey, onCancel, onConfirm }) {
+export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("Chọn ngày gửi") }) {
   const [draft, setDraft] = useState(range);
   const [selectedPreset, setSelectedPreset] = useState(presetKey);
   const [bound, setBound] = useState('from');
@@ -59,7 +59,7 @@ function DateFilter({ range, presetKey, onCancel, onConfirm }) {
     }
   }
 
-  return <div className="chat-search-filter-popup chat-date-popup" aria-label={t("Chọn ngày gửi")} role="group">
+  return <div className="chat-search-filter-popup chat-date-popup" aria-label={label} role="group">
     <button type="button" className="chat-date-suggestions" aria-expanded={showPresets} onClick={() => setShowPresets((open) => !open)}>{t("Gợi ý thời gian ")}<ActionIcon name="chevron" />
     </button>
     {showPresets && <div className="chat-date-presets">{presets.map((preset) => <button type="button" key={preset.key}

@@ -1,7 +1,8 @@
 import './MenuSelect.css';
 import { useEffect, useId, useRef, useState } from 'react';
+import ActionIcon from '../features/conversations/components/ConversationActionIcon.jsx';
 
-export default function MenuSelect({ options, value, onChange, label, disabled = false }) {
+export default function MenuSelect({ options, value, onChange, label, triggerText, disabled = false }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -52,7 +53,7 @@ export default function MenuSelect({ options, value, onChange, label, disabled =
         }
       }}
       className="menu-select-trigger">
-      <span lang={selected.lang}>{selected.label}</span>
+      <span lang={triggerText ? undefined : selected.lang}>{triggerText ?? selected.label}</span>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`menu-select-chevron ${open ? 'is-open' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
     </button>
     {open && <div id={menuId} role="menu" aria-label={label} onKeyDown={handleKeys} className="menu-select-options">
@@ -64,7 +65,7 @@ export default function MenuSelect({ options, value, onChange, label, disabled =
         }}
         className="menu-select-option">
         {option.label}
-        {value === option.value && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}
+        {value === option.value && <ActionIcon name="check" size={16} />}
       </button>)}
     </div>}
   </div>;

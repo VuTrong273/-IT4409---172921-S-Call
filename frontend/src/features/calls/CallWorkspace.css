@@ -59,7 +59,7 @@
 .call-action:hover:not(:disabled) { box-shadow: inset 0 0 0 2px #94acf290; }
 .call-action:disabled { opacity: .5; }
 .call-controls .call-action { display: grid; width: 44px; height: 44px; place-items: center; padding: 0; border: 1px solid var(--call-button-border); border-radius: 12px; background: var(--call-button); color: var(--call-text); }
-.call-controls .call-primary, .call-preview .call-primary { border-color: transparent; background: #2563eb; color: #fff; }
+.call-controls .call-primary, .call-preview .call-primary { border-color: transparent; background: var(--scall-blue-action); color: #fff; }
 .call-controls .call-danger { border-color: transparent; border-radius: 50%; background: #d63b4e; color: #fff; }
 .call-controls .call-action:disabled { cursor: default; }
 .call-stage :focus-visible { outline: 2px solid var(--call-focus); outline-offset: 3px; }
