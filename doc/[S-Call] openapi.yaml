@@ -35,7 +35,15 @@ info:
     | `admin` | Đăng nhập, đổi mật khẩu, đăng xuất, quản lý Dashboard, người dùng (tìm kiếm, khóa/mở khóa, xóa), xem nhật ký thao tác của Admins |
     | `super_admin` | Chỉ có thể đăng nhập và đăng xuất, tạo/xóa Admin, đổi mật khẩu Admin không cần OTP, xem nhật ký thao tác của Admins. Mỗi lần đăng nhập hệ thống gửi email cảnh báo. |
 
-    Mỗi operation quản trị có extension `x-roles` ghi role tối thiểu.
+    Mỗi operation quản trị có extension `x-roles` ghi role tối thiểu. Super Admin dùng được mọi API `/admin/*`
+    dành cho Admin.
+
+    Các API chức năng người dùng (bạn bè, chặn, tìm người dùng, hội thoại, tin nhắn, tệp, cuộc gọi) chỉ dành cho
+    role `user`: tài khoản `admin` / `super_admin` gọi vào nhận `403 FORBIDDEN`.
+
+    **Tài khoản mẫu** (email `@scall.local` trong Seed Data, email không có thật): không đổi mật khẩu, không
+    quên / đặt lại mật khẩu bằng OTP, không tự vô hiệu hóa được (`403 FORBIDDEN`); không đăng ký mới bằng tên miền
+    này (`400 VALIDATION_ERROR`).
 
     ## Khóa cuộc trò chuyện bằng mã PIN
     Thành viên có thể đặt PIN 4 chữ số cho một cuộc trò chuyện (PIN là riêng của từng người).
@@ -46,8 +54,16 @@ info:
     4. Nhập sai PIN 5 lần liên tiếp → khóa thử PIN 5 phút (`429 PIN_TEMPORARILY_LOCKED`). PIN được băm bcrypt.
 
     ## Giới hạn tốc độ (rate limit)
-    Các API nhạy cảm (`login`, `forgot-password`, `reset-password`, `pin/verify`) có giới hạn theo IP/tài khoản.
-    Vượt ngưỡng trả `429 RATE_LIMITED` kèm header `Retry-After` (giây).
+    Vượt ngưỡng trả `429 RATE_LIMITED` kèm header `Retry-After` (giây). IP lấy từ header của Cloudflare Tunnel.
+    | Phạm vi | Giới hạn |
+    |---|---|
+    | Toàn bộ `/api/v1` | 300 yêu cầu / phút / IP |
+    | `register`, `login`, `forgot-password`, `reset-password` | 10 yêu cầu / phút / IP |
+    | `pin/verify`, `pin/disable` | 10 yêu cầu / 5 phút / IP (ngoài khóa thử PIN 5 phút theo tài khoản) |
+    | Tải tệp đính kèm | tối đa 50 tệp đang chờ (chưa gửi) / người / 24 giờ |
+
+    `forgot-password` gọi lại trong vòng 30 giây cho cùng tài khoản vẫn trả `200` nhưng không gửi OTP mới
+    (không lộ tài khoản có tồn tại hay không).
 
     ## Tệp đính kèm
     Tệp lưu trong **MinIO**. Tối đa **20 MB/tệp**. Ảnh đại diện lưu ở bucket công khai (URL ổn định);
@@ -159,6 +175,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
               example: { code: EMAIL_TAKEN, message: Email đã được sử dụng }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /auth/login:
     post:
@@ -296,6 +313,7 @@ paths:
                     description: Chỉ xuất hiện ở môi trường dev.
                     example: '482913'
         '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /auth/reset-password:
@@ -318,6 +336,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
               example: { code: INVALID_OTP, message: Mã OTP không đúng hoặc đã hết hạn }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /auth/ws-ticket:
@@ -437,6 +456,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /users/me/deactivate:
     post:
@@ -494,6 +514,7 @@ paths:
                     items: { $ref: '#/components/schemas/PublicUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /users/{userId}:
     get:
@@ -509,6 +530,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PublicUser' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   # =====================================================================
@@ -543,7 +565,9 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/Friend' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /friends/{userId}:
     delete:
@@ -556,6 +580,7 @@ paths:
       responses:
         '204': { description: Đã hủy kết bạn }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /friend-requests:
@@ -587,7 +612,9 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/FriendRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Friends]
       operationId: sendFriendRequest
@@ -634,6 +661,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /friend-requests/{requestId}/accept:
     post:
@@ -706,7 +734,9 @@ paths:
                           properties:
                             user: { $ref: '#/components/schemas/UserSummary' }
                             blockedAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /blocks/{userId}:
     put:
@@ -716,13 +746,15 @@ paths:
       description: |
         Idempotent. Khi chặn: hủy kết bạn (nếu có), hủy các lời mời đang chờ giữa hai người.
         Người bị chặn **không thể** gửi tin nhắn / gọi cho bạn (`403 USER_BLOCKED`) và không tìm thấy bạn.
-        Hội thoại 1-1 cũ vẫn tồn tại ở phía bạn để xem lại.
+        Chặn chỉ ngăn **tương tác** (gửi tin, gọi, mở hội thoại mới, đang soạn tin): cả hai bên vẫn mở lại được
+        hội thoại 1-1 cũ, xem lịch sử và tệp cũ. Đang gọi nhau thì cuộc gọi kết thúc ngay (`endReason = blocked`).
       parameters:
         - $ref: '#/components/parameters/UserId'
       responses:
         '204': { description: Đã chặn }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
       tags: [Blocks]
@@ -733,7 +765,9 @@ paths:
         - $ref: '#/components/parameters/UserId'
       responses:
         '204': { description: Đã bỏ chặn }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   # =====================================================================
   # CONVERSATIONS
@@ -770,14 +804,17 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Conversations]
       operationId: createConversation
       summary: Mở chat 1-1 hoặc tạo nhóm chat
       description: |
-        * `type = direct`: yêu cầu đã là bạn bè và không bên nào chặn bên kia. Nếu hội thoại đã tồn tại,
-          trả `200` với hội thoại hiện có (idempotent).
+        * `type = direct`: nếu hội thoại đã tồn tại, luôn trả `200` với hội thoại hiện có (idempotent), kể cả khi
+          đã hủy kết bạn hoặc có quan hệ chặn (để xem lại lịch sử). Tạo mới yêu cầu không bên nào chặn bên kia
+          (`403 USER_BLOCKED`) và đã là bạn bè (`403 FORBIDDEN`).
         * `type = group`: `name` và `memberIds` (**tối thiểu 2 người khác**, đều phải là bạn của người tạo,
           tối đa 100) là bắt buộc. Người tạo trở thành **Trưởng nhóm**.
 
@@ -828,6 +865,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Conversation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Conversations]
@@ -877,6 +915,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -903,6 +942,7 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ConversationMember' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Conversations]
@@ -994,6 +1034,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429':
           description: PIN bị khóa tạm thời (`PIN_TEMPORARILY_LOCKED`)
@@ -1045,6 +1086,7 @@ paths:
                 message: Mã PIN không đúng
                 details: [{ field: attemptsRemaining, message: '3' }]
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429':
           description: PIN bị khóa tạm thời (`PIN_TEMPORARILY_LOCKED`)
@@ -1083,6 +1125,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429':
           description: PIN bị khóa tạm thời
@@ -1125,6 +1168,7 @@ paths:
               schema: { $ref: '#/components/schemas/MessagePage' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '423': { $ref: '#/components/responses/Locked' }
     post:
@@ -1204,6 +1248,7 @@ paths:
               schema: { $ref: '#/components/schemas/MessagePage' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '423': { $ref: '#/components/responses/Locked' }
 
@@ -1231,6 +1276,7 @@ paths:
         '204': { description: Đã ghi nhận }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '423': { $ref: '#/components/responses/Locked' }
 
@@ -1279,7 +1325,10 @@ paths:
         * Tệp (`kind = file`): `.pdf`, `.doc/.docx`, `.xls/.xlsx`, `.ppt/.pptx`, `.txt`, `.csv`, `.zip`, `.rar`, `.7z`
 
         Tệp ở trạng thái "chờ" cho đến khi được gắn vào tin nhắn qua `attachmentIds`; tệp chưa gắn quá
-        24 giờ bị dọn dẹp tự động.
+        24 giờ bị dọn dẹp tự động. Mỗi người tối đa 50 tệp đang chờ trong 24 giờ (`429 RATE_LIMITED`).
+
+        Chặn chỉ ngăn **gửi** tin: người có quan hệ chặn vẫn tải tệp lên được, nhưng gửi tin kèm tệp sẽ bị
+        `403 USER_BLOCKED`.
       requestBody:
         required: true
         content:
@@ -1302,6 +1351,7 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /attachments/{attachmentId}/url:
     parameters:
@@ -1336,6 +1386,7 @@ paths:
                 properties:
                   url: { type: string, format: uri }
                   urlExpiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1353,6 +1404,8 @@ paths:
         Trả danh sách `iceServers` để truyền vào `new RTCPeerConnection({ iceServers })`.
         Với TURN (Coturn / Metered.ca) server cấp **credential tạm thời** (TURN REST API, HMAC) có hiệu lực
         `ttlSeconds`, không lộ khóa dài hạn ra trình duyệt. Gọi trước mỗi cuộc gọi.
+        Mỗi `IceServer` luôn có `urls` là **mảng**; các URL dùng chung credential được gộp vào một mục.
+        Nếu không lấy được credential TURN (Metered lỗi) server vẫn trả `200` với STUN (cùng mạng vẫn gọi được).
       responses:
         '200':
           description: Cấu hình ICE
@@ -1360,12 +1413,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/IceServersResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /calls/{callId}:
     get:
       tags: [Calls]
       operationId: getCall
       summary: Chi tiết một cuộc gọi
+      description: Chỉ caller / callee xem được; người khác nhận `404` (không lộ cuộc gọi có tồn tại hay không).
       parameters:
         - name: callId
           in: path
@@ -1378,6 +1433,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Call' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /conversations/{conversationId}/calls:
@@ -1388,7 +1444,9 @@ paths:
       tags: [Calls]
       operationId: listConversationCalls
       summary: Lịch sử cuộc gọi trong hội thoại 1-1
-      description: Sắp xếp mới → cũ. Mỗi cuộc gọi kết thúc cũng xuất hiện trong khung chat dưới dạng tin nhắn `type = call`.
+      description: |
+        Sắp xếp mới → cũ. Mỗi cuộc gọi kết thúc cũng xuất hiện trong khung chat dưới dạng tin nhắn `type = call`.
+        Chỉ gồm các cuộc gọi từ lúc người xem tham gia hội thoại. Cần mở khóa PIN như khi đọc tin nhắn.
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -1406,7 +1464,9 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/Call' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '423': { $ref: '#/components/responses/Locked' }
 
@@ -1467,6 +1527,7 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -1496,6 +1557,12 @@ paths:
         `status = deleted`; email/username/họ tên/ảnh/giới thiệu bị ẩn danh hóa, mật khẩu bị vô hiệu,
         mọi session bị thu hồi và WebSocket bị ngắt. Tin nhắn cũ được giữ lại và hiển thị "Người dùng đã xóa".
         Ghi nhật ký `user.delete`.
+
+        Ẩn danh theo mẫu Seed Data: `username = deleted_<id bỏ dấu gạch>`, `email = deleted_<id>@deleted.invalid`,
+        `displayName = "Người dùng đã xóa"`. Đồng thời: hủy mọi quan hệ bạn bè (`friend.removed`), hủy lời mời đang
+        chờ, xóa quan hệ chặn, **tự rời mọi nhóm** (chuyển Trưởng nhóm / xóa nhóm trống, `conversation.member.removed`),
+        kết thúc cuộc gọi đang diễn ra. Hội thoại 1-1 giữ nguyên.
+        Lỗi: tài khoản không phải role `user` → `403`; không tồn tại hoặc đã xóa → `404`.
       x-roles: [admin, super_admin]
       responses:
         '204': { description: Đã xóa tài khoản }
@@ -1513,6 +1580,8 @@ paths:
       description: |
         Chỉ áp dụng cho role `user`. Tài khoản bị khóa **không thể đăng nhập**, mọi token bị thu hồi và
         kết nối WebSocket bị **ngắt ngay lập tức** (sự kiện `session.terminated`). Ghi nhật ký `user.ban`.
+        Cuộc gọi đang diễn ra kết thúc ngay (`endReason = disconnected`), bạn bè thấy người đó offline ngay.
+        Lỗi: không phải role `user` → `403`; đang bị khóa → `409 INVALID_STATE`; không tồn tại / đã xóa → `404`.
       x-roles: [admin, super_admin]
       requestBody:
         required: false
@@ -1528,6 +1597,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1540,7 +1610,9 @@ paths:
       tags: [Admin]
       operationId: adminUnbanUser
       summary: Mở khóa tài khoản
-      description: Đặt lại `status = active`. Ghi nhật ký `user.unban`.
+      description: |
+        Đặt lại `status = active`, xóa `bannedAt` / `banReason`. Ghi nhật ký `user.unban`.
+        Lỗi: không phải role `user` → `403`; không bị khóa → `409 INVALID_STATE`; không tồn tại / đã xóa → `404`.
       x-roles: [admin, super_admin]
       responses:
         '200':
@@ -1587,7 +1659,9 @@ paths:
       tags: [Admin]
       operationId: superAdminDeleteAdmin
       summary: Xóa tài khoản Admin
-      description: Chỉ Super Admin, chỉ áp dụng cho role `admin`. Ghi nhật ký `admin.delete`.
+      description: |
+        Chỉ Super Admin, chỉ áp dụng cho role `admin` (tài khoản khác hoặc chính mình → `403`). Xóa mềm + ẩn danh
+        giống `DELETE /admin/users/{userId}`. Ghi nhật ký `admin.delete` (metadata giữ `username` cũ).
       x-roles: [super_admin]
       responses:
         '204': { description: Đã xóa Admin }
@@ -1602,7 +1676,9 @@ paths:
       tags: [Admin]
       operationId: superAdminResetAdminPassword
       summary: Đổi mật khẩu Admin (không cần OTP)
-      description: Chỉ Super Admin. Thu hồi mọi session của Admin đó. Ghi nhật ký `admin.password_reset`.
+      description: |
+        Chỉ Super Admin, chỉ áp dụng cho role `admin` (tài khoản khác → `403`). Thu hồi mọi session của Admin đó
+        (`session.terminated` lý do `password_changed`). Ghi nhật ký `admin.password_reset`.
       x-roles: [super_admin]
       requestBody:
         required: true
@@ -1657,6 +1733,7 @@ paths:
                       items:
                         type: array
                         items: { $ref: '#/components/schemas/AuditLog' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -1763,7 +1840,9 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { code: TOKEN_EXPIRED, message: Access token đã hết hạn }
     Forbidden:
-      description: Không đủ quyền hoặc hành động bị cấm (`FORBIDDEN` / `USER_BLOCKED` / `ACCOUNT_BANNED`)
+      description: |
+        Không đủ quyền hoặc hành động bị cấm (`FORBIDDEN` / `USER_BLOCKED` / `ACCOUNT_BANNED`). Gồm cả: role không
+        được dùng API này (ví dụ Admin gọi API nhắn tin), thao tác không áp dụng cho tài khoản mẫu `@scall.local`.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -2067,7 +2146,11 @@ components:
           type: string
           nullable: true
           description: Tên nhóm (`group`). Với `direct` là `null`, client hiển thị tên của `peer`.
-        avatarUrl: { type: string, format: uri, nullable: true }
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Ảnh nhóm (`group`); với `direct` là ảnh đại diện của `peer`.
         peer:
           type: object
           nullable: true

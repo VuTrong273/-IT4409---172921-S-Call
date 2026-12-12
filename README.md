@@ -53,6 +53,9 @@ Bài tập lớn IT4409 - Nhóm 6 - Mã lớp 172921
 | `cloudflared`       | `cloudflare/cloudflared`   | –                             | (profile `tunnel`) Cloudflare Tunnel có tên miền riêng   |
 | `cloudflared-quick` | `cloudflare/cloudflared`   | –                             | (profile `quick-tunnel`) Tunnel tạm, không cần tài khoản |
 
+Cổng của `backend`, `postgres`, `minio` chỉ mở cho chính máy chạy Docker (`127.0.0.1`) để debug; máy khác trong LAN
+truy cập ứng dụng qua cổng 8080 hoặc tên miền Cloudflare Tunnel.
+
 Đặc tả giao tiếp (hợp đồng giữa Frontend và Backend) nằm trong `doc/`:
 `[S-Call] openapi.yaml` (REST) và `[S-Call] asyncapi.yaml` (WebSocket/Signaling).
 
@@ -151,9 +154,15 @@ Dữ liệu hội thoại: 3 chat 1-1 (`minhanh`–`quocbao` có ảnh, tin thu 
 │   └── 001_SeedData.sql            # Dữ liệu mẫu cho demo
 ├── doc/                            # PRD, OpenAPI, AsyncAPI, ERD, Sequence Diagram, Test Cases
 ├── docker/minio/seed/              # Ảnh đại diện, file đính kèm mẫu (khớp với seed SQL)
-├── backend/                        # Express + ws + pg + minio (khung)
-│   └── src/{index,config,db,storage,turn,ws}.js
-│       └── routes/health.js
+├── backend/                        # Express + ws + pg + minio
+│   ├── src/
+│   │   ├── index.js                # Khởi động server, gắn route, tắt server an toàn (SIGTERM)
+│   │   ├── config.js, db.js, storage.js, turn.js, ws.js, jobs.js
+│   │   ├── routes/                 # REST theo openapi.yaml (auth, users, friends, blocks, conversations, messages, calls, admin, dev, health)
+│   │   ├── services/               # Nghiệp vụ + truy vấn SQL
+│   │   ├── realtime/               # Sự kiện WebSocket theo asyncapi.yaml (chat, typing, unlock, call)
+│   │   ├── middleware/, lib/       # Xác thực, PIN unlock, lỗi, validate, mail, upload
+│   └── tests/                      # Smoke test từng chặng (stage1..7)
 └── frontend/                       # React 19 + Vite + Tailwind 4 (khung)
     ├── nginx.conf                  # Reverse proxy cho bản prod
     └── src/{main.jsx,App.jsx,index.css}
@@ -308,11 +317,35 @@ docker compose ps                                   # trạng thái
 **Cảnh báo bảo mật:** với `APP_ENV=development` backend bật `GET /dev/emails` và trường `debugOtp` (để hiển thị OTP / mail cảnh báo
 trên màn hình theo yêu cầu demo). Khi công khai ra Internet hãy đổi secret trong `.env`; chỉ giữ chế độ này trong lúc demo.
 
-**Backend** (`backend/`) – đã có: Express, `/api/v1/health`, kết nối Postgres / MinIO, hàm ký URL tải file (`storage.js`),
-sinh credential TURN (`turn.js`), khung WebSocket tại `/ws` (xác thực bằng ticket, mã đóng 4001/4003/4004/4009, ping/pong).
-Cần làm: các route theo `doc/[S-Call] openapi.yaml`, các sự kiện chat / call theo `doc/[S-Call] asyncapi.yaml`. 
-Mật khẩu trong seed là bcrypt `$2a$` (tương thích `bcryptjs`). 
-Cài đặt thêm Helmet để bảo vệ và tránh bị lộ HTTP headers.
+**Backend** (`backend/`) – đã cài đặt đủ REST theo `doc/[S-Call] openapi.yaml` và sự kiện WebSocket theo
+`doc/[S-Call] asyncapi.yaml`.
+
+- Xác thực JWT (access 15 phút + refresh xoay vòng), OTP quên mật khẩu, cảnh báo Super Admin đăng nhập qua email.
+- Bạn bè, chặn, hội thoại 1-1 / nhóm, khoá PIN, tin nhắn (thu hồi, đã đọc, tìm kiếm), tệp đính kèm qua MinIO.
+- Cuộc gọi WebRTC: signaling qua `/ws`, `GET /calls/ice-servers` cấp ICE (coturn / Metered / chỉ STUN).
+- API quản trị `/admin/*`: thống kê, khoá / mở khoá / xoá người dùng, quản lý Admin, audit log.
+- Job nền (`src/jobs.js`): gửi lại mail lỗi (2 phút/lần, tối đa 3 lần), dọn session / OTP hết hạn và tệp mồ côi (mỗi giờ).
+- Tắt server (`docker compose stop`, Ctrl+C): dừng job, kết thúc cuộc gọi đang diễn ra (gửi `call.ended`), đóng WebSocket,
+  ghi `last_seen_at`, đóng CSDL (tối đa 10 giây). Backend tắt đột ngột thì lần khởi động sau tự đóng các cuộc gọi còn treo.
+
+Smoke test (Node 22, chạy khi backend đang chạy với `APP_ENV=development`, `MAIL_MODE=dev`):
+
+```powershell
+cd backend
+node tests/stage1.smoke.mjs                       # mặc định gọi http://localhost:3000
+$env:BASE_URL="http://localhost:8080"; node tests/stage6.smoke.mjs   # đi qua nginx
+```
+
+| Biến          | Ý nghĩa                                                                                       |
+|---------------|-----------------------------------------------------------------------------------------------|
+| `BASE_URL`    | Địa chỉ backend hoặc nginx (mặc định `http://localhost:3000`)                                 |
+| `NO_FAKE_IP=1`| Không giả header `CF-Connecting-IP` (bắt buộc khi chạy qua Cloudflare)                       |
+| `SKIP_PIN=1`  | Bỏ các kiểm tra PIN dùng tài khoản mẫu (stage3–6)                                             |
+| `GRACE_SECONDS`, `EXPECT_TURN=1` | stage6: thời gian chờ kết nối lại của server; bắt buộc có TURN trong ICE   |
+| `SUPER=1`     | stage7: chạy thêm phần Super Admin. Đăng nhập `superadmin` gửi mail cảnh báo, chỉ dùng với `MAIL_MODE=dev` |
+
+Test tạo tài khoản `tester_*` mới, không sửa dữ liệu mẫu (trừ hội thoại / tin nhắn thử). Các route đăng nhập giới hạn
+10 lần/phút/IP, nên chạy hai test liên tiếp qua tên miền công khai cần cách nhau khoảng 1 phút.
 
 **Frontend** (`frontend/`) – đã có: Vite + React 19 + Tailwind 4, layout responsive (2 cột desktop / 1 cột mobile), `lib/api.js`
 (gọi `/api/v1`), `lib/socket.js` (luồng lấy ws-ticket rồi mở WebSocket). Dùng đường dẫn tương đối (`/api/v1`, `/ws`) để chạy được

@@ -6,8 +6,22 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { pool } from './db.js';
-import { attachWebSocket } from './ws.js';
+import { attachWebSocket, closeAllConnections } from './ws.js';
 import { healthRouter } from './routes/health.js';
+import { authRouter } from './routes/auth.js';
+import { usersRouter } from './routes/users.js';
+import { devRouter } from './routes/dev.js';
+import { friendsRouter, friendRequestsRouter } from './routes/friends.js';
+import { blocksRouter } from './routes/blocks.js';
+import { conversationsRouter } from './routes/conversations.js';
+import { attachmentsRouter, conversationMessagesRouter, messagesRouter } from './routes/messages.js';
+import { callsRouter } from './routes/calls.js';
+import { adminRouter } from './routes/admin.js';
+import { startJobs, stopJobs } from './jobs.js';
+import { endAllCalls, recoverStaleCalls } from './services/calls.js';
+import { flushPresence } from './services/presence.js';
+import { AppError } from './lib/errors.js';
+import { getClientIp } from './lib/ip.js';
 
 const app = express();
 
@@ -85,11 +99,7 @@ app.use(
 );
 
 // 5. Giới hạn tốc độ (Rate Limiting) chống Brute-force & DDoS theo openapi.yaml
-const getClientIp = (req) => {
-  // Ưu tiên IP thật từ Cloudflare Tunnel nếu có, sau đó tới req.ip
-  const cfIp = req.headers['cf-connecting-ip'];
-  return (typeof cfIp === 'string' && cfIp.trim()) || req.ip || 'unknown';
-};
+// getClientIp (lib/ip.js): ưu tiên IP thật từ Cloudflare Tunnel nếu có, sau đó tới req.ip
 
 const createRateLimiter = ({ windowMs, max, message }) =>
   rateLimit({
@@ -205,6 +215,20 @@ api.use('/dev', (req, res, next) => {
   return next();
 });
 
+// ---- Router nghiệp vụ (mount SAU các rate limiter và chốt chặn /dev ở trên) ----
+api.use('/auth', authRouter);
+api.use('/users', usersRouter);
+api.use('/friends', friendsRouter);
+api.use('/friend-requests', friendRequestsRouter);
+api.use('/blocks', blocksRouter);
+api.use('/conversations/:conversationId', conversationMessagesRouter);
+api.use('/conversations', conversationsRouter);
+api.use('/messages', messagesRouter);
+api.use('/attachments', attachmentsRouter);
+api.use('/calls', callsRouter);
+api.use('/admin', adminRouter);
+api.use('/dev', devRouter);
+
 app.use('/api/v1', api);
 
 // ---- 404 + xử lý lỗi theo schema Error của openapi ----
@@ -218,6 +242,17 @@ app.use((req, res) => {
 
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
+  // Lỗi nghiệp vụ có chủ đích (lib/errors.js) -> đúng mã HTTP và schema Error
+  if (err instanceof AppError) {
+    for (const [name, value] of Object.entries(err.headers ?? {})) res.setHeader(name, String(value));
+    return res.status(err.status).json({
+      code: err.code,
+      message: err.message,
+      ...(err.details ? { details: err.details } : {}),
+      requestId: req.requestId,
+    });
+  }
+
   // Bắt lỗi JSON sai cú pháp từ express.json() -> trả 400 thay vì lộ lỗi 500
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({
@@ -264,6 +299,8 @@ attachWebSocket(server);
 
 server.listen(config.port, '0.0.0.0', () => {
   console.log(`[server] S-Call backend chạy ở cổng ${config.port} (APP_ENV=${config.appEnv})`);
+  startJobs();
+  recoverStaleCalls().catch((err) => console.error('[call] lỗi dọn cuộc gọi còn treo:', err.message));
 });
 
 // 9. Chặn sập tiến trình khi có lỗi bất đồng bộ chưa được bắt
@@ -275,11 +312,26 @@ process.on('uncaughtException', (err) => {
   console.error('[process] Uncaught Exception:', err);
 });
 
-// Tắt êm khi Docker gửi SIGTERM
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
-    console.log(`[server] nhận ${signal}, đang dừng...`);
-    server.close(() => pool.end().finally(() => process.exit(0)));
-    setTimeout(() => process.exit(1), 10_000).unref();
-  });
+// 10. Tắt êm khi Docker gửi SIGTERM (tối đa 10 giây, quá hạn thì thoát cứng)
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[server] nhận ${signal}, đang dừng...`);
+  setTimeout(() => process.exit(1), 10_000).unref();
+  const step = (label, promise) => promise.catch((err) => console.error(`[server] lỗi khi ${label}:`, err.message));
+
+  const httpClosed = new Promise((resolve) => server.close(resolve)); // ngừng nhận request mới
+  server.closeIdleConnections();
+  await step('dừng job nền', stopJobs());
+  // Kết thúc cuộc gọi (call.ended + tin hệ thống) trước khi đóng WebSocket bằng mã 1001
+  await step('kết thúc cuộc gọi', endAllCalls());
+  await closeAllConnections();
+  await step('ghi last_seen_at', flushPresence());
+  server.closeIdleConnections(); // keep-alive rảnh ra trong lúc dừng
+  await httpClosed;
+  await step('đóng kết nối CSDL', pool.end());
+  console.log('[server] đã dừng');
+  process.exit(0);
 }
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(signal));

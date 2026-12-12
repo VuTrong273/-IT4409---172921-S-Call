@@ -55,9 +55,10 @@ info:
     | `4009` | Frame sai định dạng / quá lớn | Sửa lỗi client |
 
     ## 5. Giới hạn tốc độ
-    `message.send` ≤ 20 tin / 10 giây; `typing.update` ≤ 1 / giây; `call.invite` ≤ 5 / phút;
-    `call.ice_candidate` ≤ 100 / cuộc gọi / 10 giây. Vượt giới hạn server trả `error` mã `RATE_LIMITED`;
-    vi phạm nặng bị đóng kết nối `4004`.
+    `message.send` ≤ 20 tin / 10 giây / kết nối; `call.invite` ≤ 5 / phút / người dùng;
+    `call.ice_candidate` ≤ 100 / cuộc gọi / người gửi / 10 giây. Vượt giới hạn server trả `error` mã `RATE_LIMITED`
+    kèm `retryAfterSeconds`. `typing.update`: server phát `typing.updated` tối đa 1 lần / giây, phần dư bị bỏ qua
+    (không báo lỗi). Vi phạm nặng (quá 120 frame / 10 giây trên một kết nối) bị đóng kết nối `4004`.
 
     ## 6. Khóa trò chuyện bằng mã PIN trên WebSocket
     Với hội thoại mà người nhận đã đặt PIN, server **không đẩy nội dung** qua kết nối chưa mở khóa: `message.new`
@@ -118,11 +119,37 @@ info:
     * Khi cuộc gọi kết thúc (kể cả nhỡ / từ chối / hủy), server tạo **tin nhắn hệ thống** `type = call` và phát
       `message.new`, client dựng nội dung như "Cuộc gọi video - 03:15" hoặc "Cuộc gọi nhỡ".
     * Chỉ gọi **1-1** giữa hai người **là bạn bè**, không bên nào chặn bên kia. Không có gọi nhóm.
+    * Callee bận / không online: `ack` của `call.invite` trả `call` **đã kết thúc**, sau đó server mới phát
+      `call.ended` (client luôn biết `callId` trước). Người đang có cuộc gọi (kể cả đang được gọi tới) gọi đi →
+      `CALL_IN_PROGRESS`.
+    * `call.end` gửi khi còn đổ chuông được hiểu là `call.cancel` (caller) hoặc `call.reject` (callee).
+      `call.cancel` / `call.reject` / `call.end` nhận từ mọi kết nối của người tham gia; `call.offer` / `call.answer`
+      / `call.ice_candidate` / `call.media_state` chỉ nhận từ kết nối đã gắn (kết nối khác → `FORBIDDEN`).
+    * **Kết nối lại trong thời gian chờ 10 giây:** kết nối mới của cùng người dùng được **gắn lại** vào cuộc gọi khi
+      gửi frame relay đầu tiên của cuộc gọi đó. Client nên gửi `call.media_state` (trạng thái mic/camera hiện tại)
+      ngay sau `connection.ready` nếu đang trong cuộc gọi, rồi `call.offer` với ICE restart nếu media bị gián đoạn.
+
+    Bảng kết thúc cuộc gọi (`status` / `endReason` / `endedBy`):
+    | Tình huống | `status` | `endReason` | `endedBy` |
+    |---|---|---|---|
+    | Nghe máy rồi gác máy | `ended` | `hangup` | người gác |
+    | `call.end` với `reason = failed` (ICE thất bại) | `failed` | `failed` | người gửi |
+    | Callee từ chối | `rejected` | `rejected` | callee |
+    | Caller hủy khi đang đổ chuông | `canceled` | `canceled` | caller |
+    | Hết 30 giây đổ chuông | `missed` | `timeout` | `null` |
+    | Callee đang bận | `rejected` | `busy` | `null` |
+    | Callee không online lúc gọi / đóng mọi tab khi đang đổ chuông | `missed` | `disconnected` | `null` |
+    | Caller mất kết nối khi đang đổ chuông | `canceled` | `disconnected` | `null` |
+    | Mất kết nối quá 10 giây khi đang gọi; tài khoản bị khóa / xóa; server khởi động lại | `ended` | `disconnected` | `null` |
+    | Một bên chặn bên kia (đang gọi / đang đổ chuông) | `ended` / `canceled` | `blocked` | người chặn |
 
     ## 9. Bảo mật
     * Bắt buộc `wss://` (HTTPS) ở môi trường công khai; WebRTC mã hóa media bằng DTLS-SRTP.
     * Server **không tin** `userId` do client gửi: người gửi luôn lấy từ phiên đã xác thực.
-    * Mọi sự kiện có `conversationId` / `callId` đều được kiểm tra quyền thành viên / người tham gia.
+    * Mọi sự kiện có `conversationId` / `callId` đều được kiểm tra quyền thành viên / người tham gia
+      (không phải thành viên / không tham gia cuộc gọi → `NOT_FOUND`, không lộ sự tồn tại).
+    * Sự kiện chat và cuộc gọi chỉ dành cho role `user`; kết nối của `admin` / `super_admin` gửi lên nhận `FORBIDDEN`.
+    * Dữ liệu sai kiểu / thiếu trường → `VALIDATION_ERROR`. `type` không tồn tại → `UNKNOWN_EVENT`.
     * Tài khoản bị khóa/xóa → server gửi `session.terminated` rồi đóng kết nối với mã `4002` ngay lập tức.
 
   contact:
@@ -261,7 +288,10 @@ operations:
     description: |
       Dữ liệu và quy tắc kiểm tra giống `POST /conversations/{id}/messages`: `text` cần `content`;
       `image`/`file` cần `attachmentIds` đã tải lên qua REST. `clientMessageId` chống gửi trùng.
-      Phản hồi `ack` chứa `Message` đã lưu (**"Đã gửi"**).
+      Phản hồi `ack` chứa `Message` đã lưu (**"Đã gửi"**). Gửi lại cùng `clientMessageId` → `ack` với tin đã lưu
+      trước đó, không phát lại `message.new`.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND` (không phải thành viên), `FORBIDDEN` (đã rời nhóm / người kia đã bị xóa),
+      `USER_BLOCKED` (hội thoại 1-1 có quan hệ chặn), `CONVERSATION_LOCKED`, `RATE_LIMITED`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/messageSend'
@@ -273,7 +303,10 @@ operations:
   receiveMessageRecall:
     action: receive
     title: Thu hồi tin nhắn
-    description: Tương đương `POST /messages/{messageId}/recall`. Chỉ người gửi.
+    description: |
+      Tương đương `POST /messages/{messageId}/recall`. Chỉ người gửi. Thu hồi lại tin đã thu hồi → `ack` (idempotent).
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN` (không phải người gửi), `INVALID_STATE` (tin hệ thống cuộc gọi),
+      `CONVERSATION_LOCKED`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/messageRecall'
@@ -285,7 +318,9 @@ operations:
   receiveMessageRead:
     action: receive
     title: Đánh dấu đã xem
-    description: Tương đương `POST /conversations/{id}/read`. Con trỏ chỉ tăng, không giảm.
+    description: |
+      Tương đương `POST /conversations/{id}/read`. Con trỏ chỉ tăng, không giảm.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND` (không phải thành viên / tin không thuộc hội thoại), `CONVERSATION_LOCKED`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/messageRead'
@@ -300,13 +335,17 @@ operations:
     description: |
       Gửi `isTyping = true` khi người dùng gõ phím (lặp lại tối đa mỗi giây một lần khi còn gõ) và
       `isTyping = false` khi xóa hết/gửi/rời khung chat. Server tự coi là ngừng gõ sau **5 giây** không nhận được
-      cập nhật. Không có `ack`, không lưu vào CSDL.
+      cập nhật. Không có `ack`, không lưu vào CSDL. Không gửi cho người có quan hệ chặn với người gõ.
+      Lỗi vẫn được trả bằng `error`: `VALIDATION_ERROR`, `NOT_FOUND`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/typingUpdate'
   receiveConversationUnlock:
     action: receive
     title: Mở khóa hội thoại trên kết nối này
+    description: |
+      Hội thoại không đặt PIN → `ack` ngay. Đổi / tắt PIN làm mất hiệu lực trạng thái mở khóa của mọi kết nối.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND`, `CONVERSATION_LOCKED` (token sai, hết hạn hoặc PIN đã đổi).
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/conversationUnlock'
@@ -417,9 +456,9 @@ operations:
     title: Bắt đầu cuộc gọi
     description: |
       Tạo cuộc gọi `ringing` và đẩy `call.incoming` cho mọi kết nối của người nhận. `ack` trả về `callId`.
-      Lỗi: `NOT_FOUND`, `FORBIDDEN` (không phải hội thoại 1-1 / không phải bạn bè), `USER_BLOCKED`,
-      `CALL_IN_PROGRESS` (bạn đang trong cuộc gọi khác hoặc hội thoại này đã có cuộc gọi đang diễn ra),
-      `CONVERSATION_LOCKED`.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN` (không phải hội thoại 1-1 / không phải bạn bè / người kia
+      đã bị xóa), `USER_BLOCKED`, `CALL_IN_PROGRESS` (bạn đang trong cuộc gọi khác hoặc hội thoại này đã có cuộc gọi
+      đang diễn ra), `CONVERSATION_LOCKED` (kết nối này chưa mở khóa PIN của hội thoại), `RATE_LIMITED`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callInvite'
@@ -431,7 +470,10 @@ operations:
   receiveCallAccept:
     action: receive
     title: Nghe máy
-    description: Chỉ callee, khi cuộc gọi đang `ringing`. Kết nối gửi sự kiện này trở thành đầu cuối của callee.
+    description: |
+      Chỉ callee, khi cuộc gọi đang `ringing`. Kết nối gửi sự kiện này trở thành đầu cuối của callee.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND` (không có cuộc gọi đang diễn ra mà bạn tham gia), `FORBIDDEN` (không phải
+      callee), `INVALID_STATE` (không còn đổ chuông, đã được nghe ở tab khác).
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callAccept'
@@ -443,7 +485,9 @@ operations:
   receiveCallReject:
     action: receive
     title: Từ chối cuộc gọi đến
-    description: Chỉ callee, khi `ringing`. Kết thúc với `status = rejected`.
+    description: |
+      Chỉ callee, khi `ringing`. Kết thúc với `status = rejected`.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN` (không phải callee), `INVALID_STATE` (không còn đổ chuông).
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callReject'
@@ -455,7 +499,9 @@ operations:
   receiveCallCancel:
     action: receive
     title: Hủy cuộc gọi đang đổ chuông
-    description: Chỉ caller, khi `ringing`. Kết thúc với `status = canceled`.
+    description: |
+      Chỉ caller, khi `ringing`. Kết thúc với `status = canceled`.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN` (không phải caller), `INVALID_STATE` (đã nghe máy, dùng `call.end`).
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callCancel'
@@ -469,7 +515,8 @@ operations:
     title: Kết thúc cuộc gọi đang diễn ra
     description: |
       Caller hoặc callee, khi `ongoing`. `reason = failed` dùng khi kết nối ICE thất bại hoàn toàn.
-      Kết thúc với `status = ended` (hoặc `failed`).
+      Kết thúc với `status = ended` (hoặc `failed`). Gửi khi còn đổ chuông được hiểu là hủy / từ chối.
+      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND` (cuộc gọi đã kết thúc / không tham gia), `INVALID_STATE`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callEnd'
@@ -481,7 +528,13 @@ operations:
   receiveCallOffer:
     action: receive
     title: Gửi SDP Offer cho đối phương
-    description: Server chỉ **chuyển tiếp** (relay) nguyên vẹn tới đầu cuối còn lại, không phân tích SDP.
+    description: |
+      Server chỉ **chuyển tiếp** (relay) nguyên vẹn tới đầu cuối còn lại, không phân tích SDP.
+      Áp dụng cho cả `call.answer`, `call.ice_candidate`, `call.media_state`: `requestId` không bắt buộc; nếu có thì
+      thành công trả `ack {}`. Lỗi (luôn trả `error`): `VALIDATION_ERROR` (sdp rỗng / quá 32768 ký tự, candidate sai
+      kiểu), `NOT_FOUND`, `INVALID_STATE` (chưa nghe máy), `FORBIDDEN` (gửi từ kết nối khác kết nối đã gắn),
+      `RATE_LIMITED` (chỉ `call.ice_candidate`). `call.ice_candidate` chỉ chuyển các trường `candidate`, `sdpMid`,
+      `sdpMLineIndex`, `usernameFragment`.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callOffer'

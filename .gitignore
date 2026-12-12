@@ -109,3 +109,5 @@ tmp/
 temp/
 *.tmp
 *.bak
+.claude/
+doc/BACKEND_PLAN.md
