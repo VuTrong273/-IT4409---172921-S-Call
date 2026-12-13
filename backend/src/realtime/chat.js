@@ -101,22 +101,35 @@ on('typing.update', async (ctx, data) => {
   );
 }, { ack: false }); // asyncapi: typing.update không có ack (lỗi vẫn trả `error`)
 
+// Khóa lại phải hủy yêu cầu mở khóa còn đang chờ truy vấn thành viên.
+const pendingUnlocks = new WeakMap();
+
 on('conversation.unlock', async (ctx, data) => {
   requireUser(ctx);
   const conversationId = conversationIdOf(data);
-  const member = await loadMembership(conversationId, ctx.userId);
-  if (!member.pin_hash) return {}; // không đặt PIN: không cần mở khóa
-  const payload = verifyUnlockToken(data.unlockToken, {
-    userId: ctx.userId,
-    conversationId,
-    pinSetAt: member.pin_set_at,
-  });
-  if (!payload) throw new AppError(423, 'CONVERSATION_LOCKED', 'Mã mở khóa không hợp lệ hoặc đã hết hạn, vui lòng nhập lại PIN');
-  rememberUnlock(ctx.ws, conversationId, payload);
-  return {};
+  const pending = pendingUnlocks.get(ctx.ws) ?? new Map();
+  pendingUnlocks.set(ctx.ws, pending);
+  const attempt = Symbol();
+  pending.set(conversationId, attempt);
+  try {
+    const member = await loadMembership(conversationId, ctx.userId);
+    if (pending.get(conversationId) !== attempt || !member.pin_hash) return {};
+    const payload = verifyUnlockToken(data.unlockToken, {
+      userId: ctx.userId,
+      conversationId,
+      pinSetAt: member.pin_set_at,
+    });
+    if (!payload) throw new AppError(423, 'CONVERSATION_LOCKED', 'Mã mở khóa không hợp lệ hoặc đã hết hạn, vui lòng nhập lại PIN');
+    rememberUnlock(ctx.ws, conversationId, payload);
+    return {};
+  } finally {
+    if (pending.get(conversationId) === attempt) pending.delete(conversationId);
+  }
 });
 
 on('conversation.lock', async (ctx, data) => {
-  forgetUnlock(ctx.ws, conversationIdOf(data));
+  const conversationId = conversationIdOf(data);
+  pendingUnlocks.get(ctx.ws)?.delete(conversationId);
+  forgetUnlock(ctx.ws, conversationId);
   return {};
 });

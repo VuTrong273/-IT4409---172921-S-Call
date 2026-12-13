@@ -2285,6 +2285,11 @@ components:
           format: int64
           nullable: true
           description: Truyền vào `before` để tải trang cũ hơn (bằng `id` nhỏ nhất trong `items`).
+        lastReadMessageId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Vị trí đã đọc của người gọi khi tải lịch sử. Không có trong kết quả tìm kiếm.
 
     # ----- Cuộc gọi -----
     IceServer:

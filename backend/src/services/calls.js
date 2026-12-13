@@ -3,7 +3,7 @@ import { query } from '../db.js';
 import { AppError, errors, isUniqueViolation } from '../lib/errors.js';
 import { pageResult } from '../lib/http.js';
 import { iso, userColumns, userSummary } from '../lib/serializers.js';
-import { hub, send } from '../realtime/hub.js';
+import { hub, hubEvents, send } from '../realtime/hub.js';
 import { connectionUnlocked } from '../realtime/unlocks.js';
 import { loadMembership } from './conversations.js';
 import { deliverNewMessage, loadMessagesByIds } from './messages.js';
@@ -14,7 +14,8 @@ import { deliverNewMessage, loadMessagesByIds } from './messages.js';
 //      |--call.reject--> rejected      |--mất WS quá 10 s--> ended (disconnected)
 //      |--call.cancel--> canceled      |--chặn nhau--> ended (blocked)
 //      |--hết 30 s-----> missed (timeout)
-//   Lúc mời: callee bận -> rejected (busy); callee không online -> missed (disconnected), kết thúc ngay.
+//   Nếu người nhận ngoại tuyến, chờ kết nối trong RAM trước khi bắt đầu tính thời gian đổ chuông.
+//   Bản ghi DB giữ status 'ringing' cho cả hai giai đoạn để giữ ràng buộc một cuộc gọi trên hội thoại.
 //
 // Mỗi cuộc gọi gắn với MỘT kết nối của mỗi bên: kết nối caller lúc `call.invite`, kết nối callee lúc `call.accept`.
 // offer/answer/ice_candidate/media_state chỉ chuyển giữa hai kết nối này. Mất kết nối khi `ongoing`: server chờ
@@ -178,6 +179,34 @@ function checkInviteRate(userId) {
   inviteTimes.set(userId, times);
 }
 
+function startRinging(state, notifyCaller) {
+  clearTimeout(state.ringTimer);
+  state.status = 'ringing';
+  state.ringAudioAt = Date.now() + 350;
+  state.ringTimer = setTimeout(() => finishCall(state, { status: 'missed', reason: 'timeout' }), RING_MS);
+  if (notifyCaller) send(state.callerWs, 'call.ringing', { callId: state.id, ringAudioAt: state.ringAudioAt });
+  hub.sendToUser(state.calleeId, 'call.incoming', {
+    callId: state.id,
+    conversationId: state.conversationId,
+    callType: state.callType,
+    caller: state.caller,
+    ringAudioAt: state.ringAudioAt,
+    ringTimeoutSeconds: config.call.ringTimeoutSeconds,
+  });
+}
+
+hubEvents.on('user:online', (userId) => {
+  const state = active.get(busy.get(userId));
+  if (state?.calleeId !== userId || state.status !== 'waiting') return;
+  loadPeer(state.conversationId, state.callerId).then((peer) => {
+    if (state.ending || state.status !== 'waiting' || !hub.isOnline(userId)) return;
+    if (!peer || peer.status !== 'active' || !peer.is_friend || peer.blocked) {
+      return finishCall(state, { status: 'missed', reason: peer?.blocked ? 'blocked' : 'disconnected' });
+    }
+    startRinging(state, true);
+  }).catch((error) => console.error('[call] lỗi khi bắt đầu đổ chuông:', error));
+});
+
 /** Người kia trong hội thoại 1-1 kèm trạng thái chặn / bạn bè. */
 async function loadPeer(conversationId, userId) {
   const { rows } = await query(
@@ -194,7 +223,7 @@ async function loadPeer(conversationId, userId) {
 
 /**
  * `ws`: kết nối của caller. Trả về { callId, call } cho `ack`.
- * Callee bận / không online: cuộc gọi kết thúc ngay (`call.ended` phát SAU ack để client biết callId trước).
+ * Callee bận: kết thúc ngay. Callee ngoại tuyến: trả phase=waiting và chờ họ kết nối.
  */
 export async function inviteCall(ws, { conversationId, callType }) {
   const callerId = ws.userId;
@@ -217,9 +246,9 @@ export async function inviteCall(ws, { conversationId, callType }) {
       if (s.conversationId === conversationId) throw callInProgress('Cuộc trò chuyện này đang có cuộc gọi');
     }
 
-    // Callee bận hoặc không online: ghi nhận cuộc gọi đã kết thúc ngay
+    // Tài khoản không hoạt động không thể kết nối để nhận lời mời.
     const calleeBusy = busy.has(peer.id);
-    if (calleeBusy || !hub.isOnline(peer.id) || peer.status !== 'active') {
+    if (calleeBusy || peer.status !== 'active') {
       const [status, reason] = calleeBusy ? ['rejected', 'busy'] : ['missed', 'disconnected'];
       const { rows } = await query(
         `INSERT INTO calls (conversation_id, caller_id, callee_id, call_type, status, end_reason, ended_at)
@@ -245,13 +274,15 @@ export async function inviteCall(ws, { conversationId, callType }) {
       throw err;
     }
 
+    const call = await loadCallView(row.id);
     const state = {
       id: row.id,
       conversationId,
       callerId,
       calleeId: peer.id,
       callType,
-      status: 'ringing',
+      caller: call.caller,
+      status: 'waiting',
       callerWs: ws,
       calleeWs: null,
       accepting: false,
@@ -264,17 +295,10 @@ export async function inviteCall(ws, { conversationId, callType }) {
     busy.set(callerId, state.id);
     busy.set(peer.id, state.id);
     calleeReserved = null;
-    state.ringTimer = setTimeout(() => finishCall(state, { status: 'missed', reason: 'timeout' }), RING_MS);
-
-    const call = await loadCallView(state.id);
-    hub.sendToUser(peer.id, 'call.incoming', {
-      callId: state.id,
-      conversationId,
-      callType,
-      caller: call.caller,
-      ringTimeoutSeconds: config.call.ringTimeoutSeconds,
-    });
-    return { callId: state.id, call };
+    if (ws.readyState !== ws.OPEN) await finishCall(state, { status: 'canceled', reason: 'disconnected' });
+    else if (hub.isOnline(peer.id)) startRinging(state, false);
+    else state.ringTimer = setTimeout(() => finishCall(state, { status: 'missed', reason: 'disconnected' }), RING_MS);
+    return { callId: state.id, call, phase: state.status, ringAudioAt: state.ringAudioAt };
   } finally {
     if (busy.get(callerId) === RESERVED) busy.delete(callerId);
     if (calleeReserved && busy.get(calleeReserved) === RESERVED) busy.delete(calleeReserved);
@@ -327,7 +351,7 @@ export async function rejectCall(ws, callId) {
 export async function cancelCall(ws, callId) {
   const state = stateFor(ws.userId, callId);
   if (state.callerId !== ws.userId) throw errors.forbidden('Chỉ người gọi mới hủy được cuộc gọi');
-  if (state.status !== 'ringing' || state.accepting) throw invalidState('Cuộc gọi đã được nghe máy, hãy dùng call.end');
+  if (!['waiting', 'ringing'].includes(state.status) || state.accepting) throw invalidState('Cuộc gọi đã được nghe máy, hãy dùng call.end');
   await finishCall(state, { status: 'canceled', reason: 'canceled', endedBy: ws.userId });
   return {};
 }
@@ -335,7 +359,7 @@ export async function cancelCall(ws, callId) {
 /** `call.end` khi `ongoing`. Gửi lúc còn đổ chuông thì hiểu là hủy (caller) / từ chối (callee). */
 export async function endCall(ws, callId, reason = 'hangup') {
   const state = stateFor(ws.userId, callId);
-  if (state.status === 'ringing' && !state.accepting) {
+  if (['waiting', 'ringing'].includes(state.status) && !state.accepting) {
     return state.callerId === ws.userId ? cancelCall(ws, callId) : rejectCall(ws, callId);
   }
   if (state.status !== 'ongoing') throw invalidState('Cuộc gọi đang được kết nối, vui lòng thử lại');
@@ -439,6 +463,10 @@ export async function relayMediaState(ws, callId, { audioEnabled, videoEnabled, 
 export function onConnectionClosed(ws) {
   for (const state of [...active.values()]) {
     if (state.ending) continue;
+    if (state.status === 'waiting') {
+      if (state.callerWs === ws) finishCall(state, { status: 'canceled', reason: 'disconnected' });
+      continue;
+    }
     if (state.status === 'ringing' && !state.accepting) {
       if (state.callerWs === ws) {
         // Người gọi đóng tab / mất mạng khi đang đổ chuông: không còn ai để nghe máy

@@ -222,12 +222,20 @@ section('Giới hạn call.invite ≤ 5 lần / phút');
   check('Lần mời thứ 6 trong 1 phút -> RATE_LIMITED + retryAfterSeconds', errCode(r) === 'RATE_LIMITED' && r.data.retryAfterSeconds > 0, r);
 }
 
-section('Người nhận không online -> nhỡ ngay (C -> E)');
+section('Chờ người nhận ngoại tuyến (C -> E)');
 {
   const ack = await request(c1, 'call.invite', { conversationId: cCE, callType: 'voice' });
-  check('ack với call.status = missed, endReason = disconnected', isAck(ack) && ack.data.call.status === 'missed' && ack.data.call.endReason === 'disconnected', ack);
-  const ended = await waitFor(c1, 'call.ended', ack?.data?.callId);
-  check('C nhận call.ended missed ngay sau ack', ended?.data.status === 'missed', ended?.data);
+  const id = ack?.data?.callId;
+  check('C nhận phase=waiting', isAck(ack) && ack.data.phase === 'waiting', ack);
+  check('C chưa nhận sự kiện đổ chuông khi E ngoại tuyến', await nothing(c1, 'call.ringing', id, 500));
+  const e = await openSocket(E.token);
+  await e.next('connection.ready');
+  const incoming = await waitFor(e, 'call.incoming', id);
+  check('E online thì nhận cuộc gọi đang chờ', Boolean(incoming));
+  check('C chuyển sang đổ chuông', Boolean(await waitFor(c1, 'call.ringing', id)));
+  await request(e, 'call.reject', { callId: id });
+  await waitFor(c1, 'call.ended', id);
+  e.ws.close();
 }
 
 section('Giới hạn ICE ≤ 100 / cuộc gọi / 10 giây; mất kết nối và gắn lại (B -> A)');
