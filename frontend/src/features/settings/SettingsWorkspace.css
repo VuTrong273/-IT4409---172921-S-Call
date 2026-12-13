@@ -108,7 +108,9 @@
 .settings-blocked-list button { flex-shrink: 0; padding-inline: 10px; }
 .settings-blocked-list button:enabled:is(:hover, :focus-visible) { background: var(--chat-action-hover); }
 @media (max-width: 1199px) { .settings-scroll { padding: 24px; } }
-@media (max-width: 900px) { .settings-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .settings-navigation { border-right: 0; border-bottom: 1px solid var(--chat-border); } .settings-navigation > header { min-height: 58px; padding-inline: 16px; } .settings-navigation nav { flex-direction: row; overflow-x: auto; padding: 8px 12px; } .settings-nav-item { flex-shrink: 0; min-height: 40px; font-size: 13px; } .settings-nav-item svg { width: 18px; height: 18px; } .settings-header { min-height: 44px; padding: 6px 14px; } }
+@media (max-width: 1023px) {
+  .settings-main:has(.settings-slider[data-detail-open="true"]) .workspace-back.chat-icon-button { display: none; }
+}
 @media (max-width: 767px) { .settings-scroll { padding: 18px 12px; } .settings-theme-options { gap: 8px; } .settings-theme-option { padding: 8px; } .settings-theme-preview { height: 72px; } .settings-theme-label { font-size: 12px; } .settings-preference-row { gap: 16px; } .settings-preference-row:has(.menu-select) { align-items: flex-start; flex-direction: column; gap: 12px; } }
 @media (max-width: 420px) { .settings-theme-options { grid-template-columns: 1fr; } .settings-theme-option { flex-direction: row; align-items: center; gap: 14px; } .settings-theme-preview { width: 90px; flex-shrink: 0; height: 60px; } .settings-theme-label { flex: 1; } }
 @media (max-width: 767px) { .settings-content .settings-editor { padding: 16px; } }

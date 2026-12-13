@@ -7,8 +7,11 @@ import useScrollIndicator from '../../components/useScrollIndicator.js';
 import { logoutSession } from '../../lib/api.js';
 import { isDemoSession } from '../auth/demoAccount.js';
 import { Avatar } from '../conversations/components/ChatPrimitives.jsx';
+import ChatDialog from '../conversations/components/ChatDialog.jsx';
 import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
 import WorkspaceNotices from '../conversations/components/WorkspaceNotices.jsx';
+import useWorkspaceSocket from '../conversations/hooks/useWorkspaceSocket.js';
+import ChangePasswordForm from '../settings/components/ChangePasswordForm.jsx';
 import SettingsIcon from '../settings/components/SettingsIcon.jsx';
 import useAppearance from '../settings/hooks/useAppearance.js';
 import AdminDialog from './AdminDialog.jsx';
@@ -29,6 +32,7 @@ export default function AdminWorkspace({ section, session }) {
   const accountButton = useRef(null);
   const demo = isDemoSession(session);
   const superAdmin = session.user.role === 'super_admin';
+  useWorkspaceSocket(!demo);
   const [client] = useState(() => demo ? createDemoAdminApi(session.user) : adminApi);
   const [version, setVersion] = useState(0);
   const [action, setAction] = useState(null);
@@ -63,6 +67,7 @@ export default function AdminWorkspace({ section, session }) {
       deleteUser: tr('Đã xóa tài khoản.', 'Account deleted.'),
       createAdmin: tr('Đã tạo tài khoản Admin.', 'Admin account created.'),
       resetPassword: tr('Đã đổi mật khẩu Admin.', 'Admin password changed.'),
+      changeOwnPassword: tr('Đã đổi mật khẩu. Các phiên đăng nhập khác đã kết thúc.', 'Password changed. Other sessions have ended.'),
       deleteAdmin: tr('Đã xóa tài khoản Admin.', 'Admin account deleted.'),
     };
     setAction(null);
@@ -91,7 +96,7 @@ export default function AdminWorkspace({ section, session }) {
       <div className="chat-rail-bottom">
         <button type="button" className="chat-icon-button chat-theme-switch" role="switch" aria-checked={dark}
           aria-label={tr('Giao diện tối', 'Dark mode')} onClick={() => setTheme(dark ? 'light' : 'dark')}>
-          <span className="chat-theme-icon" aria-hidden="true"><SettingsIcon name="moon" /><SettingsIcon name="appearance" /></span>
+          <span className="chat-theme-icon" aria-hidden="true"><SettingsIcon name="appearance" /><SettingsIcon name="moon" /></span>
         </button>
         <button ref={accountButton} type="button" className="chat-profile" popoverTarget={accountMenuId}
           aria-label={tr('Tùy chọn tài khoản', 'Account options')} title={tr('Tùy chọn tài khoản', 'Account options')}>
@@ -110,6 +115,10 @@ export default function AdminWorkspace({ section, session }) {
           {accountMenuOpen && <div className="admin-profile-language">
             <LanguageSelect label={tr('Ngôn ngữ', 'Language')} value={language} onChange={setLanguage} showLabel />
           </div>}
+          {!superAdmin && !demo && <button type="button" onClick={(event) => {
+            event.currentTarget.closest('[popover]')?.hidePopover();
+            openAction('changeOwnPassword');
+          }}><ActionIcon name="lock" />{tr('Đổi mật khẩu', 'Change password')}</button>}
           <button type="button" onClick={signOut} disabled={signingOut}><ActionIcon name="leave" />
             {signingOut ? tr('Đang đăng xuất…', 'Signing out…') : tr('Đăng xuất', 'Sign out')}
           </button>
@@ -142,6 +151,10 @@ export default function AdminWorkspace({ section, session }) {
         </div>
       </main>
     </section>
-    {currentAction && <AdminDialog {...currentAction} client={client} onClose={() => setAction(null)} onSuccess={finishAction} />}
+    {currentAction?.kind === 'changeOwnPassword'
+      ? <ChatDialog title={tr('Đổi mật khẩu', 'Change password')} onClose={() => setAction(null)}>
+        <ChangePasswordForm onCancel={() => setAction(null)} onSuccess={() => finishAction('changeOwnPassword')} />
+      </ChatDialog>
+      : currentAction && <AdminDialog {...currentAction} client={client} onClose={() => setAction(null)} onSuccess={finishAction} />}
   </div>;
 }

@@ -4,6 +4,7 @@ const english = {
   "Cài đặt": "Settings",
   "Cài đặt ứng dụng": "Application settings",
   "Các mục cài đặt": "Settings sections",
+  "Quay lại các mục cài đặt": "Back to settings sections",
   "Cài đặt chung": "General",
   "Tài khoản và bảo mật": "Account and security",
   "Quyền riêng tư": "Privacy",

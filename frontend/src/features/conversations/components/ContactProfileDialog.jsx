@@ -1,4 +1,5 @@
 import { translateWorkspace as t, workspaceLocale } from '../workspaceLanguage.js';
+import { AttachmentImage } from './ChatAttachments.jsx';
 import { useId, useRef, useState } from 'react';
 import { Avatar, Icon } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
@@ -89,7 +90,7 @@ export default function ContactProfileDialog({ contact, images, groups, blocked,
         <h3>{t("Ảnh đã chia sẻ")}</h3>
         {images.length ? <div className="chat-shared-images">
           {images.map((image) => <button type="button" key={image.id} aria-label={t("Xem ảnh {#}", image.name)} onClick={() => onImage(image)}>
-            <img src={image.url} alt={image.name} loading="lazy" />
+            <AttachmentImage message={image} alt={image.name} loading="lazy" />
           </button>)}
         </div> : <p className="chat-contact-profile-empty">{t("Chưa có ảnh nào được chia sẻ.")}</p>}
       </section>}

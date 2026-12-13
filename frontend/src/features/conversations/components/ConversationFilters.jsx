@@ -60,43 +60,45 @@ export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("C
   }
 
   return <div className="chat-search-filter-popup chat-date-popup" aria-label={label} role="group">
-    <button type="button" className="chat-date-suggestions" aria-expanded={showPresets} onClick={() => setShowPresets((open) => !open)}>{t("Gợi ý thời gian ")}<ActionIcon name="chevron" />
-    </button>
-    {showPresets && <div className="chat-date-presets">{presets.map((preset) => <button type="button" key={preset.key}
-      aria-pressed={selectedPreset === preset.key} onClick={() => {
-        const next = presetRange(preset);
-        setDraft(next);
-        setSelectedPreset(preset.key);
-        setBound('to');
-        setMonth(monthFor(next.to));
-        setShowPresets(false);
-      }}>{t(preset.label)}</button>)}</div>}
-    <fieldset className="chat-date-range">
-      <legend>{t("Chọn khoảng thời gian")}</legend>
-      {['from', 'to'].map((key) => {
-        const label = key === 'from' ? t("Từ ngày") : t("Đến ngày");
-        const value = draft[key] && new Date(`${draft[key]}T00:00:00`).toLocaleDateString(workspaceLocale());
-        return <button type="button" key={key} aria-label={value ? `${label} ${value}` : label} aria-pressed={bound === key} onClick={() => {
-          setBound(key);
-          if (draft[key]) setMonth(monthFor(draft[key]));
-        }}><span>{value || label}</span><ActionIcon name="calendar" /></button>;
-      })}
-    </fieldset>
-    <div className="chat-date-month">
-      <strong aria-live="polite">{month.toLocaleDateString(workspaceLocale(), { month: 'long', year: 'numeric' })}</strong>
-      <button className="chat-date-prev" type="button" aria-label={t("Tháng trước")} onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}><ActionIcon name="chevron" /></button>
-      <button className="chat-date-next" type="button" aria-label={t("Tháng sau")} disabled={dateKey(new Date(year, monthIndex + 1, 1)) > today}
-        onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}><ActionIcon name="chevron" /></button>
-    </div>
-    <div className="chat-date-grid">
-      {(workspaceLocale() === 'en-US' ? englishWeekdays : weekdays).map((day) => <span key={day}>{day}</span>)}
-      {days.map((date) => {
-        const key = dateKey(date);
-        return <button key={key} type="button" aria-label={date.toLocaleDateString(workspaceLocale())} aria-current={key === today ? 'date' : undefined}
-          aria-pressed={key === draft.from || key === draft.to} data-outside-month={date.getMonth() !== monthIndex}
-          data-in-range={Boolean(draft.from && draft.to && key > draft.from && key < draft.to)}
-          disabled={key > today || (bound === 'to' && key < draft.from)} onClick={() => chooseDay(key)}>{date.getDate()}</button>;
-      })}
+    <div className="chat-date-scroll">
+      <button type="button" className="chat-date-suggestions" aria-expanded={showPresets} onClick={() => setShowPresets((open) => !open)}>{t("Gợi ý thời gian ")}<ActionIcon name="chevron" />
+      </button>
+      {showPresets && <div className="chat-date-presets">{presets.map((preset) => <button type="button" key={preset.key}
+        aria-pressed={selectedPreset === preset.key} onClick={() => {
+          const next = presetRange(preset);
+          setDraft(next);
+          setSelectedPreset(preset.key);
+          setBound('to');
+          setMonth(monthFor(next.to));
+          setShowPresets(false);
+        }}>{t(preset.label)}</button>)}</div>}
+      <fieldset className="chat-date-range">
+        <legend>{t("Chọn khoảng thời gian")}</legend>
+        {['from', 'to'].map((key) => {
+          const label = key === 'from' ? t("Từ ngày") : t("Đến ngày");
+          const value = draft[key] && new Date(`${draft[key]}T00:00:00`).toLocaleDateString(workspaceLocale());
+          return <button type="button" key={key} aria-label={value ? `${label} ${value}` : label} aria-pressed={bound === key} onClick={() => {
+            setBound(key);
+            if (draft[key]) setMonth(monthFor(draft[key]));
+          }}><span>{value || label}</span><ActionIcon name="calendar" /></button>;
+        })}
+      </fieldset>
+      <div className="chat-date-month">
+        <strong aria-live="polite">{month.toLocaleDateString(workspaceLocale(), { month: 'long', year: 'numeric' })}</strong>
+        <button className="chat-date-prev" type="button" aria-label={t("Tháng trước")} onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}><ActionIcon name="chevron" /></button>
+        <button className="chat-date-next" type="button" aria-label={t("Tháng sau")} disabled={dateKey(new Date(year, monthIndex + 1, 1)) > today}
+          onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}><ActionIcon name="chevron" /></button>
+      </div>
+      <div className="chat-date-grid">
+        {(workspaceLocale() === 'en-US' ? englishWeekdays : weekdays).map((day) => <span key={day}>{day}</span>)}
+        {days.map((date) => {
+          const key = dateKey(date);
+          return <button key={key} type="button" aria-label={date.toLocaleDateString(workspaceLocale())} aria-current={key === today ? 'date' : undefined}
+            aria-pressed={key === draft.from || key === draft.to} data-outside-month={date.getMonth() !== monthIndex}
+            data-in-range={Boolean(draft.from && draft.to && key > draft.from && key < draft.to)}
+            disabled={key > today || (bound === 'to' && key < draft.from)} onClick={() => chooseDay(key)}>{date.getDate()}</button>;
+        })}
+      </div>
     </div>
     <div className="chat-date-actions">
       {(draft.from || draft.to) && <button type="button" className="chat-date-reset" onClick={() => {

@@ -19,12 +19,13 @@ const controlPaths = {
   close: 'm6 6 12 12M18 6 6 18',
 };
 
-function CallControl({ icon, label, off = false, ...props }) {
+function CallControl({ icon, label, off = false, showLabel = false, ...props }) {
   return <CallAction {...props} aria-label={label} title={label}>
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={controlPaths[icon]} />
       {off && <path d="m3 3 18 18" />}
     </svg>
+    {showLabel && <span>{label}</span>}
   </CallAction>;
 }
 
@@ -41,7 +42,9 @@ function CallDialog({ call, theme, onClose, children }) {
     dialogRef.current.showModal();
   }, []);
 
-  return <dialog ref={dialogRef} className="call-popup" data-call-theme={theme} aria-label={t("Cửa sổ cuộc gọi")}
+  const incoming = call.phase === 'ringing' && call.direction === 'incoming';
+  return <dialog ref={dialogRef} className={`call-popup${incoming ? ' call-popup-incoming' : ''}`} data-call-theme={theme}
+    aria-label={incoming ? t("Cuộc gọi đến") : t("Cửa sổ cuộc gọi")}
     onCancel={(event) => {
       event.preventDefault();
       if (call.phase === 'ended') onClose();
@@ -51,9 +54,14 @@ function CallDialog({ call, theme, onClose, children }) {
   </dialog>;
 }
 
-function CallStage({ call, theme, profile, onAccept, onFinish, onToggle, onBack, onRetry }) {
+function CallStage({ call, theme, profile, live, onAccept, onFinish, onToggle, onBack, onRetry }) {
   const active = call.phase === 'active';
-  const { camera, screen, pending, error, toggle } = useCallMedia(active);
+  const preview = useCallMedia(active && !live);
+  const { camera, screen, pending, error, toggle } = live ? {
+    camera: call.camera, screen: call.screen, pending: call.mediaPending, error: call.mediaError, toggle: onToggle,
+  } : preview;
+  const remoteVideo = call.peerVideo && call.remote?.video;
+  const mainVideo = screen || remoteVideo;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (call.phase !== 'active') return;
@@ -62,33 +70,46 @@ function CallStage({ call, theme, profile, onAccept, onFinish, onToggle, onBack,
     return () => clearInterval(timer);
   }, [call.phase]);
   const ringing = call.phase === 'ringing';
+  const waiting = call.phase === 'waiting';
   const incoming = ringing && call.direction === 'incoming';
-  const video = call.type === 'video' || (active && Boolean(camera));
+  const video = call.type === 'video' || (active && Boolean(camera || remoteVideo));
   const duration = formatCallDuration(Math.max(0, Math.floor((now - call.connectedAt) / 1000)) || 0);
+  if (incoming) return <section className="call-stage call-stage-incoming" data-call-theme={theme} aria-label={t("Cuộc gọi")}>
+    <div className="call-incoming-person">
+      <h1>{t("Cuộc gọi đến")}</h1>
+      <Avatar contact={call.person} showPresence={false} />
+      <h2>{callContactName(call.person)}</h2>
+    </div>
+    <div className="call-incoming-actions">
+      <CallControl icon="hangup" label={t("Từ chối")} tone="danger" showLabel onClick={() => onFinish('declined')} />
+      <CallControl icon="phone" label={t("Nghe máy")} tone="primary" showLabel onClick={() => onAccept()} />
+    </div>
+  </section>;
+
   return <section className="call-stage" data-call-theme={theme} aria-label={t("Cuộc gọi")}>
-    {incoming && <header className="call-stage-header"><h1>{t("Cuộc gọi đến")}</h1></header>}
-    <div className={`call-stage-body ${active && (video || screen) ? 'call-stage-video' : ''} ${active && screen ? 'call-stage-sharing' : ''}`}>
+    {active && call.remote?.audio && <CallAudio stream={call.remote.audio} />}
+    <div className={`call-stage-body ${active && (video || mainVideo) ? 'call-stage-video' : ''} ${active && mainVideo ? 'call-stage-sharing' : ''}`}>
       <div className="call-person">
-        {!(active && screen) && <Avatar contact={call.person} showPresence={false} />}
+        {!(active && mainVideo) && <Avatar contact={call.person} showPresence={false} />}
         <h2>{callContactName(call.person)}</h2>
-        {!incoming && <p role="status">{ringing ? t("Đang đổ chuông…") : active ? t("Đang gọi") : callResultLabel(call)}</p>}
+        <p role="status">{waiting ? t("Đang kết nối…") : ringing ? t("Đang đổ chuông…") : active ? t("Đang gọi") : callResultLabel(call)}</p>
         {active && <time>{duration}</time>}
       </div>
-      {active && screen && <CallMediaVideo stream={screen} className="call-shared-screen" label={t("Màn hình đang chia sẻ")} />}
+      {active && mainVideo && <CallMediaVideo stream={mainVideo} className="call-shared-screen"
+        label={!screen && remoteVideo && !call.peerScreen ? t("Camera đối phương") : t("Màn hình đang chia sẻ")} />}
       {video && active && <div className="call-self">
         {camera ? <CallMediaVideo stream={camera} className="call-camera-feed" label={t("Camera của bạn")} /> : <Avatar contact={profile} showPresence={false} />}
         <span>{camera ? t("Camera của bạn") : t("Camera đã tắt")}</span>
       </div>}
     </div>
     <footer className="call-stage-footer">
-      {(ringing || active) && <div className="call-controls call-controls-live">
+      {(waiting || ringing || active) && <div className="call-controls call-controls-live">
         <CallControl icon="share" className="call-share-control" label={screen ? t("Dừng chia sẻ") : t("Chia sẻ màn hình")} tone={screen ? 'primary' : undefined} disabled={!active || (pending && !screen)} onClick={(event) => toggle('screen', event)} />
         <div className="call-actions call-controls-center">
           <CallControl icon="camera" off={!camera} label={camera ? t("Tắt camera") : t("Bật camera")} disabled={!active || (pending && !camera)} onClick={(event) => toggle('camera', event)} />
-          <CallControl icon="hangup" label={active ? t("Kết thúc") : incoming ? t("Từ chối") : t("Hủy cuộc gọi")} tone="danger" onClick={() => onFinish(active ? 'completed' : incoming ? 'declined' : 'cancelled')} />
-          <CallControl icon="mic" off={!call.mic} label={call.mic ? t("Tắt mic") : t("Bật mic")} disabled={!active} onClick={() => onToggle('mic')} />
+          <CallControl icon="hangup" label={active ? t("Kết thúc") : t("Hủy cuộc gọi")} tone="danger" onClick={() => onFinish(active ? 'completed' : 'cancelled')} />
+          <CallControl icon="mic" off={!call.mic} label={call.mic ? t("Tắt mic") : t("Bật mic")} disabled={!active} onClick={(event) => onToggle('mic', event)} />
         </div>
-        {incoming && <CallControl icon="phone" className="call-answer-control" label={t("Nghe máy")} tone="primary" onClick={() => onAccept()} />}
       </div>}
       {call.phase === 'ended' && <div className="call-actions call-controls">
         <CallControl icon="close" label={t("Đóng cửa sổ cuộc gọi")} onClick={onBack} />
@@ -109,9 +130,25 @@ function CallMediaVideo({ stream, className, label }) {
   return <video ref={videoRef} className={className} aria-label={label} autoPlay muted playsInline />;
 }
 
-export function CallHistory({ history, onRetry }) {
+function CallAudio({ stream }) {
+  const ref = useRef(null);
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    const audio = ref.current;
+    let active = true;
+    audio.srcObject = stream;
+    audio.play().catch(() => { if (active) setBlocked(true); });
+    return () => { active = false; audio.srcObject = null; };
+  }, [stream]);
+  return <>
+    <audio ref={ref} autoPlay />
+    {blocked && <CallAction onClick={() => { ref.current.play().then(() => setBlocked(false), () => {}); }}>{t("Bật âm thanh cuộc gọi")}</CallAction>}
+  </>;
+}
+
+export function CallHistory({ history, mobileAccount, onRetry }) {
   return <aside className="chat-list-panel call-history" aria-label="Lịch sử cuộc gọi">
-    <header className="chat-list-heading"><h1>Cuộc gọi</h1></header>
+    <header className="chat-list-heading"><h1>Cuộc gọi</h1>{mobileAccount}</header>
     <div className="chat-contact-scroll">
       {!history.length && <div className="chat-empty-list"><Icon name="phone" /><h2>Chưa có cuộc gọi</h2><p>Cuộc gọi đã kết thúc sẽ xuất hiện ở đây.</p></div>}
       {history.map((call) => <article key={call.id} className="call-history-row">

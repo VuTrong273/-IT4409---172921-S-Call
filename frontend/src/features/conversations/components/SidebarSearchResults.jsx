@@ -2,6 +2,7 @@ import { translateWorkspace as t, workspaceLocale } from '../workspaceLanguage.j
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 import { matchFriend } from '../chatModel.js';
+import useLiveSearch from '../../../lib/useLiveSearch.js';
 
 export const sidebarSearchTabs = [
   ['all', 'Tất cả'], ['contacts', 'Liên hệ'], ['messages', 'Tin nhắn'], ['files', 'File'],
@@ -17,7 +18,13 @@ function matchPerson(person, query) {
   return person.nickname?.toLocaleLowerCase().includes(query) || matchFriend(person, query);
 }
 
-export default function SidebarSearchResults({ query, category, people, contacts, recentIds, historyFor, onOpen }) {
+export default function SidebarSearchResults({ query, category, people, contacts, recentIds, historyFor, onOpen, searchContacts, searchConversations, searchRevisions }) {
+  const usernameQuery = query.replace(/^@(?=.)/, '');
+  const showsContacts = category === 'all' || category === 'contacts';
+  const remoteContacts = useLiveSearch(searchContacts && showsContacts ? 'contacts' : null, usernameQuery, searchContacts, searchRevisions?.contacts);
+  const remoteConversations = useLiveSearch(searchConversations && category === 'all' ? 'conversations' : null, usernameQuery, searchConversations, searchRevisions?.conversations);
+  const pending = remoteContacts.pending || remoteConversations.pending;
+  const error = remoteContacts.error || remoteConversations.error;
   const directory = new Map(contacts.map((person) => [person.id, person]));
   for (const person of people) {
     directory.set(person.id, { ...directory.get(person.id), ...person });
@@ -39,11 +46,21 @@ export default function SidebarSearchResults({ query, category, people, contacts
   }
 
   const results = { contacts: [], groups: [], messages: [], files: [] };
-  const usernameQuery = query.replace(/^@(?=.)/, '');
-  if (category === 'all' || category === 'contacts') {
+  if (showsContacts) {
     const source = category === 'contacts' ? contacts.map(({ id }) => directory.get(id)) : directory.values();
+    const remote = Boolean(searchContacts);
+    const found = new Map();
+    for (const person of [...remoteContacts.items, ...remoteConversations.items]) {
+      const cached = directory.get(person.id);
+      found.set(person.id, { ...cached, ...person, name: person.name || person.displayName || cached?.name,
+        conversationId: person.conversationId ?? cached?.conversationId });
+    }
     for (const person of source) {
-      if (!matchPerson(person, usernameQuery)) continue;
+      const matches = remote ? [person.nickname, person.email].some((value) => value?.toLocaleLowerCase().includes(usernameQuery))
+        : matchPerson(person, usernameQuery);
+      if (matches && !found.has(person.id)) found.set(person.id, person);
+    }
+    for (const person of found.values()) {
       results[person.type === 'group' ? 'groups' : 'contacts'].push(person);
     }
   }
@@ -66,9 +83,9 @@ export default function SidebarSearchResults({ query, category, people, contacts
   }
 
   const sections = Object.entries(results).filter(([, items]) => items.length);
-  if (!sections.length) return <p className="chat-empty-list" role="status">{t("Không tìm thấy kết quả phù hợp.")}</p>;
+  if (!sections.length && !error) return <p className="chat-empty-list" role="status">{t(pending ? "Đang tải…" : "Không tìm thấy kết quả phù hợp.")}</p>;
 
-  return sections.map(([section, items]) => <section key={section}>
+  const content = sections.map(([section, items]) => <section key={section}>
     <h2 className="chat-list-label">{t(sectionTitles[section])}</h2>
     {section === 'contacts' || section === 'groups' ? items.map(personResult) : items.map(({ conversation, message }) => {
       const date = Date.parse(message.createdAt);
@@ -86,4 +103,8 @@ export default function SidebarSearchResults({ query, category, people, contacts
       </button>;
     })}
   </section>);
+  return <>
+    {error && <p className="chat-empty-list" role="alert">{error}</p>}
+    {content}
+  </>;
 }

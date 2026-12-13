@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { canUseGroupPermission, isGroupLeader } from '../chatModel.js';
 import ChatDialog from './ChatDialog.jsx';
 import { Avatar } from './ChatPrimitives.jsx';
+import { AttachmentImage } from './ChatAttachments.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 
 export default function GroupProfileDialog({ group, profile, history, onClose, onMessage, onPanelAction, onAvatar, onMemberProfile, onImage }) {
@@ -14,10 +15,10 @@ export default function GroupProfileDialog({ group, profile, history, onClose, o
   const canEdit = canUseGroupPermission(group, profile?.id, 'editProfile');
   const isLeader = isGroupLeader(group, profile?.id);
 
-  function changeAvatar(event) {
+  async function changeAvatar(event) {
     const file = event.target.files?.[0];
-    if (file) setAvatarError(onAvatar(file));
     event.target.value = '';
+    if (file) setAvatarError(await onAvatar(file));
   }
 
   return <ChatDialog title={t("Thông tin nhóm")} className="chat-contact-profile chat-group-profile-dialog" onClose={onClose}>
@@ -43,7 +44,7 @@ export default function GroupProfileDialog({ group, profile, history, onClose, o
       </div>
     </section>
     <section className="chat-contact-profile-section">
-      <h3>{t("Thành viên (")}{members.length + 1})</h3>
+      <h3>{t("Thành viên (")}{group.memberCount ?? members.length + 1})</h3>
       <div className="chat-group-profile-members">
         {profile?.id && <button type="button" className="chat-profile-avatar-button" aria-label={t("Xem hồ sơ của tôi")} onClick={() => onMemberProfile(profile)}>
           <Avatar contact={profile} showPresence={false} />
@@ -60,7 +61,7 @@ export default function GroupProfileDialog({ group, profile, history, onClose, o
       {images.length ? <>
         <div className="chat-shared-images">
           {images.map((message) => <button type="button" key={message.id} aria-label={message.name ? t("Xem ảnh {#}", message.name) : t("Xem ảnh")} onClick={() => onImage(message)}>
-            <img src={message.url} alt="" />
+            <AttachmentImage message={message} alt="" />
           </button>)}
         </div>
         <button type="button" className="chat-group-profile-link" onClick={() => onPanelAction('images')}>{t("Xem tất cả ảnh")}</button>

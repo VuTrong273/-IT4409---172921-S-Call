@@ -6,6 +6,7 @@ import { isDemoSession } from '../auth/demoAccount.js';
 import { getSession } from '../../lib/session.js';
 import PrivacySettings from './components/PrivacySettings.jsx';
 import SettingsIcon from './components/SettingsIcon.jsx';
+import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
 import SecuritySettings from './components/SecuritySettings.jsx';
 import GeneralSettings from './components/GeneralSettings.jsx';
 import CallSettings from './components/CallSettings.jsx';
@@ -20,22 +21,26 @@ const sections = [
   { id: 'calls', label: 'Cài đặt cuộc gọi', icon: 'calls' },
 ];
 
-export default function SettingsWorkspace({ profile, theme, onThemeChange, preferences, onPreferenceChange, blockedUsers, onUnblock }) {
+export default function SettingsWorkspace({ profile, mobileAccount, theme, onThemeChange, preferences, onPreferenceChange, blockedUsers, onUnblock }) {
   const { language, t } = useSettingsLanguage();
   const [params] = useSearchParams();
   const demo = isDemoSession(getSession());
-  const current = sections.find((item) => item.id === params.get('section')) || sections[0];
-  return <section className="settings-workspace" lang={language} aria-label={t("Cài đặt ứng dụng")}>
-    <aside className="settings-navigation">
-      <header><h1>{t("Cài đặt")}</h1></header>
+  const selectedSection = sections.find((item) => item.id === params.get('section'));
+  const current = selectedSection ?? sections[0];
+  return <section className="settings-workspace compact-directory" data-section-open={Boolean(selectedSection)} lang={language} aria-label={t("Cài đặt ứng dụng")}>
+    <aside className="settings-navigation compact-index">
+      <header><h1>{t("Cài đặt")}</h1>{mobileAccount}</header>
       <nav aria-label={t("Các mục cài đặt")}>{sections.map((item) => <Link key={item.id}
         to={WORKSPACE_PATHS.settings + '?section=' + item.id} aria-current={current.id === item.id ? 'page' : undefined}
         className={'settings-nav-item ' + (current.id === item.id ? 'is-selected' : '')}>
         <SettingsIcon name={item.icon} /><span>{t(item.label)}</span>
       </Link>)}</nav>
     </aside>
-    <main className="settings-main" aria-labelledby="settings-title">
-      <header className="settings-header"><h2 id="settings-title">{t(current.label)}</h2></header>
+    <main className="settings-main compact-content" aria-labelledby="settings-title">
+      <header className="settings-header">
+        <Link to={WORKSPACE_PATHS.settings} replace className="workspace-back chat-icon-button" aria-label={t("Quay lại các mục cài đặt")}><ActionIcon name="chevron" /></Link>
+        <h2 id="settings-title">{t(current.label)}</h2>
+      </header>
       {current.id === 'privacy' ? <PrivacySettings blockedUsers={blockedUsers} onUnblock={onUnblock} /> :
       current.id === 'security' ? <SecuritySettings role={profile.role} demo={demo} /> :
         <div className="settings-scroll" key={current.id}><div className="settings-content">

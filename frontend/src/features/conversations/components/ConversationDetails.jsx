@@ -84,7 +84,7 @@ export default function ConversationDetails({ active, history, contacts, profile
   const permissions = { ...GROUP_MEMBER_PERMISSIONS, ...active.memberPermissions };
 
   const members = active.members || [];
-  const memberCount = members.length + 1;
+  const memberCount = active.memberCount ?? members.length + 1;
   const nextLeader = isLeader ? nextGroupLeader(active) : undefined;
   const memberSearch = memberQuery.trim().replace(/^@/, '').toLocaleLowerCase();
   const visibleMembers = members.filter((member) => matchFriend(member, memberSearch));
@@ -206,6 +206,8 @@ export default function ConversationDetails({ active, history, contacts, profile
       <button type="button" className="chat-details-command" onClick={() => onPin(hasPin ? 'disable' : 'set')}>
         <ActionIcon name="lock" />{hasPin ? t("Tắt khóa PIN") : t("Đặt khóa PIN")}
       </button>
+      {hasPin && <button type="button" className="chat-details-command" onClick={() => onPin('change')}>
+        <ActionIcon name="lock" />{t("Đổi mã PIN")}</button>}
       {hasPin && <button type="button" className="chat-details-command" onClick={() => onPin('lock')}>
         <ActionIcon name="lock" />{t("Khóa ngay")}</button>}
       <button type="button" className="chat-details-command" onClick={onToggleArchive}>
@@ -243,8 +245,8 @@ export default function ConversationDetails({ active, history, contacts, profile
           </button>
           <span className="chat-member-name">{member.name}{active.leaderId === member.id && <small>{t("Trưởng nhóm")}</small>}</span>
           {(getRelationship(member.id) ?? 'none') === 'none' && <button className="chat-group-member-connect" type="button" onClick={() => onConnect(member)}>{t("Kết bạn")}</button>}
-          {isLeader && active.leaderId !== member.id && <MemberActions member={member} onRemove={() => {
-            onUpdate({ members: members.filter((person) => person.id !== member.id) });
+          {isLeader && active.leaderId !== member.id && <MemberActions member={member} onRemove={async () => {
+            if (await onUpdate({ members: members.filter((person) => person.id !== member.id) }) === false) return;
             onNotice(t("Đã xóa {#} khỏi nhóm.", member.name || member.displayName), 'trash');
             memberSearchInput.current?.focus();
           }} />}
@@ -289,15 +291,15 @@ export default function ConversationDetails({ active, history, contacts, profile
     </ChatDialog>}
     {dialog === 'add' && isLeader && <NewConversationDialog people={contacts}
       existingMembers={[{ ...profile, name: profile?.displayName || t("Bạn") }, ...members]} onClose={() => setDialog(null)}
-      onAddMembers={(selected) => {
-        onUpdate({ members: [...members, ...selected] });
+      onAddMembers={async (selected) => {
+        if (await onUpdate({ members: [...members, ...selected] }) === false) return;
         setDialog(null);
         const names = new Intl.ListFormat(workspaceLocale()).format(selected.map((member) => member.name || member.displayName));
         onNotice(t("Đã thêm {#} vào nhóm.", names), 'userPlus');
       }} />}
     {dialog === 'name' && <ConversationNameDialog name={active.name} nickname={active.nickname} isGroup={isGroup}
-      onClose={() => setDialog(null)} onSave={(value) => {
-        onUpdate(isGroup ? { name: value, nickname: '' } : { nickname: value });
+      onClose={() => setDialog(null)} onSave={async (value) => {
+        if (await onUpdate(isGroup ? { name: value, nickname: '' } : { nickname: value }) === false) return;
         setDialog(null);
       }} />}
     {dialog === 'clear' && <ChatDialog title={t("Xóa lịch sử trò chuyện")} onClose={() => setDialog(null)} initialFocus={clearCancel} describedBy="chat-clear-description">

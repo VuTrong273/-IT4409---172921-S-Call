@@ -5,12 +5,13 @@ import { attachmentDetails, countMessageCharacters, MESSAGE_CHARACTER_LIMIT } fr
 import ActionIcon from './ConversationActionIcon.jsx';
 const emojis = ['😊', '❤️', '👍', '😂', '👋', '🎉', '🔥', '✨'];
 
-export default function MessageComposer({ draft, reply, onCancelReply, onDraftChange, onSend, onImage }) {
+export default function MessageComposer({ draft, reply, onCancelReply, onDraftChange, onSend, onImage, onTypingChange, onStopTyping }) {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [error, setError] = useState('');
   const [sendFailed, setSendFailed] = useState(false);
   const composerRef = useRef(null);
+  const sending = useRef(false);
   const fileRef = useRef(null);
   const urls = useRef(new Set());
   const lengthErrorId = useId();
@@ -22,16 +23,24 @@ export default function MessageComposer({ draft, reply, onCancelReply, onDraftCh
   function clearAttachments() {
     urls.current.forEach(URL.revokeObjectURL); urls.current.clear(); setAttachments([]);
   }
-  function send() {
-    if (!canSend) return;
+  function editDraft(value) {
+    onDraftChange(value);
+    onTypingChange?.(value);
+  }
+  async function send() {
+    if (!canSend || sending.current) return;
+    sending.current = true;
     try {
-      if (!onSend(attachments.map((item) => item.file))) {
+      onStopTyping?.();
+      if (!await onSend(attachments.map((item) => item.file))) {
         setSendFailed(true);
         return;
       }
     } catch {
       setSendFailed(true);
       return;
+    } finally {
+      sending.current = false;
     }
     clearAttachments(); setEmojiOpen(false); setError(''); setSendFailed(false); composerRef.current?.focus();
   }
@@ -110,11 +119,11 @@ export default function MessageComposer({ draft, reply, onCancelReply, onDraftCh
       <IconButton name="attach" label={t("Đính kèm ảnh hoặc tệp")} onClick={() => fileRef.current?.click()} />
       <input ref={fileRef} type="file" multiple hidden onChange={attach} />
       <div className="chat-compose-field">
-        <textarea ref={composerRef} aria-label={t("Nội dung tin nhắn")} aria-invalid={textTooLong} aria-describedby={textTooLong ? lengthErrorId : undefined} placeholder={t("Viết tin nhắn…")} rows={Math.min(4, draft.split('\n').length)} value={draft} onChange={(event) => { setSendFailed(false); onDraftChange(event.target.value); }} onKeyDown={keyDown} />
+        <textarea ref={composerRef} aria-label={t("Nội dung tin nhắn")} aria-invalid={textTooLong} aria-describedby={textTooLong ? lengthErrorId : undefined} placeholder={t("Viết tin nhắn…")} rows={Math.min(4, draft.split('\n').length)} value={draft} onChange={(event) => { setSendFailed(false); editDraft(event.target.value); }} onBlur={onStopTyping} onKeyDown={keyDown} />
       </div>
       <div className="chat-emoji-anchor">
         <IconButton name="emoji" label={t("Chọn biểu tượng cảm xúc")} aria-expanded={emojiOpen} onClick={() => setEmojiOpen((current) => !current)} />
-        {emojiOpen && <div className="chat-popover chat-emojis">{emojis.map((emoji) => <button type="button" key={emoji} aria-label={t("Chèn {#}", emoji)} onClick={() => { onDraftChange((current) => current + emoji); composerRef.current?.focus(); }}>{emoji}</button>)}</div>}
+        {emojiOpen && <div className="chat-popover chat-emojis">{emojis.map((emoji) => <button type="button" key={emoji} aria-label={t("Chèn {#}", emoji)} onClick={() => { editDraft(draft + emoji); composerRef.current?.focus(); }}>{emoji}</button>)}</div>}
       </div>
       <button className="chat-send" type="submit" aria-label={t("Gửi tin nhắn")} disabled={!canSend}><Icon name="send" /></button>
     </form>
