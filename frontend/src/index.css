@@ -75,6 +75,17 @@ body { margin: 0; background: var(--color-surface); color: var(--color-on-surfac
 button[type="submit"]:disabled { opacity: .45; cursor: not-allowed; }
 ::selection { background: var(--color-primary-fixed); color: var(--color-on-primary-fixed); }
 
+@media (max-width: 767px), (pointer: coarse) {
+  /* Keep editable text large enough to avoid focus zoom, including in feature dialogs. */
+  :is(
+    textarea, select, input:not([type]),
+    input:is([type="text"], [type="search"], [type="email"], [type="password"],
+      [type="number"], [type="tel"], [type="url"], [type="date"])
+  ) {
+    font-size: max(16px, var(--mobile-input-font-size, 1em)) !important;
+  }
+}
+
 .landing-page,
 .auth-login,
 .auth-register {
