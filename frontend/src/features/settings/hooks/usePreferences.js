@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const defaults = { fontSize: 'medium' };
+const defaults = { fontSize: 'small' };
 function readPreferences() {
   try {
     const saved = JSON.parse(localStorage.getItem('s-call-preferences'));

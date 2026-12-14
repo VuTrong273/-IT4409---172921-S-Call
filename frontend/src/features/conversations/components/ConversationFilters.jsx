@@ -37,7 +37,7 @@ function monthFor(key) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
 
-export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("Chọn ngày gửi") }) {
+export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("Chọn ngày gửi"), allowFuture = false }) {
   const [draft, setDraft] = useState(range);
   const [selectedPreset, setSelectedPreset] = useState(presetKey);
   const [bound, setBound] = useState('from');
@@ -86,7 +86,7 @@ export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("C
       <div className="chat-date-month">
         <strong aria-live="polite">{month.toLocaleDateString(workspaceLocale(), { month: 'long', year: 'numeric' })}</strong>
         <button className="chat-date-prev" type="button" aria-label={t("Tháng trước")} onClick={() => setMonth(new Date(year, monthIndex - 1, 1))}><ActionIcon name="chevron" /></button>
-        <button className="chat-date-next" type="button" aria-label={t("Tháng sau")} disabled={dateKey(new Date(year, monthIndex + 1, 1)) > today}
+        <button className="chat-date-next" type="button" aria-label={t("Tháng sau")} disabled={!allowFuture && dateKey(new Date(year, monthIndex + 1, 1)) > today}
           onClick={() => setMonth(new Date(year, monthIndex + 1, 1))}><ActionIcon name="chevron" /></button>
       </div>
       <div className="chat-date-grid">
@@ -96,7 +96,7 @@ export function DateFilter({ range, presetKey, onCancel, onConfirm, label = t("C
           return <button key={key} type="button" aria-label={date.toLocaleDateString(workspaceLocale())} aria-current={key === today ? 'date' : undefined}
             aria-pressed={key === draft.from || key === draft.to} data-outside-month={date.getMonth() !== monthIndex}
             data-in-range={Boolean(draft.from && draft.to && key > draft.from && key < draft.to)}
-            disabled={key > today || (bound === 'to' && key < draft.from)} onClick={() => chooseDay(key)}>{date.getDate()}</button>;
+            disabled={(!allowFuture && key > today) || (bound === 'to' && key < draft.from)} onClick={() => chooseDay(key)}>{date.getDate()}</button>;
         })}
       </div>
     </div>

@@ -587,7 +587,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       : chat.active ? <>
       <ChatHeader key={`header-${chat.active.id}`} active={chat.active} detailsOpen={detailsOpen} searchOpen={searchOpen} onBack={closeMobileChat} backToFriends={backToFriends} onToggleDetails={() => { closeSearch(); setDetailsRequested(!detailsOpen); }} onToggleSearch={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} onCall={activeCanCall ? (type) => startCall(chat.active, type) : undefined} onProfile={canShowPanel ? () => openProfile(chat.active) : undefined} />
       <div className="chat-body">
-        {isLocked ? <div className="chat-locked"><span aria-hidden="true">▣</span><h2>{t("Cuộc trò chuyện đã khóa")}</h2><p>{t("Nhập mã PIN để xem tin nhắn.")}</p><button type="button" className="chat-action-primary" onClick={() => requestPin('unlock')}>{t("Mở khóa")}</button></div> : <div className="chat-thread-content">
+        {isLocked ? <div className="chat-locked"><ActionIcon name="lock" size={36} /><h2>{t("Cuộc trò chuyện đã khóa")}</h2><p>{t("Nhập mã PIN để xem tin nhắn.")}</p><button type="button" className="chat-action-primary" onClick={() => requestPin('unlock')}>{t("Mở khóa")}</button></div> : <div className="chat-thread-content">
           {showFriendPrompt && <div className="chat-pinned-area">
             <div className="chat-pinned-banner chat-friend-prompt" onKeyDown={(event) => {
               if (event.key === 'Escape' && event.currentTarget.querySelector(':popover-open')) event.stopPropagation();

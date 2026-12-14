@@ -85,21 +85,23 @@ export default function useServerCalls(socket, chat) {
   async function start(person, type) {
     if (active.current) return;
     const dialing = { person, type, direction: 'outgoing', createdAt: Date.now(), phase: 'waiting', id: 'dialing', mic: false };
+    const callCaptures = captures.current;
     put(dialing);
+    if (type === 'video') capture('camera');
     try {
       const row = await chat.openDirect(person);
       const unlocked = chat.unlockToken(row.conversationId);
-      if (active.current !== dialing) return;
+      if (captures.current !== callCaptures) return;
       if (unlocked) await request('conversation.unlock', { conversationId: row.conversationId, unlockToken: unlocked });
-      if (active.current !== dialing) return;
+      if (captures.current !== callCaptures) return;
       const { callId, call, phase, ringAudioAt } = await request('call.invite', { conversationId: row.conversationId, callType: type });
-      if (active.current !== dialing) { if (call.status === 'ringing') signal('call.cancel', { callId }); return; }
-      const next = { ...dialing, id: callId, conversationId: row.conversationId, ringAudioAt, phase: phase === 'waiting' ? 'waiting' : 'ringing' };
+      if (captures.current !== callCaptures) { if (call.status === 'ringing') signal('call.cancel', { callId }); return; }
+      const next = { ...active.current, id: callId, conversationId: row.conversationId, ringAudioAt, phase: phase === 'waiting' ? 'waiting' : 'ringing' };
       put(next);
       if (call.status !== 'ringing') close(next, call);
     } catch (failure) {
-      if (active.current !== dialing) return;
-      close(dialing);
+      if (captures.current !== callCaptures) return;
+      close(active.current);
       setError(failure.message);
     }
   }
@@ -142,15 +144,18 @@ export default function useServerCalls(socket, chat) {
   }
 
   async function capture(kind, devices = navigator.mediaDevices) {
-    const id = active.current?.id;
-    if (active.current?.phase !== 'active' || pending.current.has(kind)) return;
+    const call = active.current;
+    const callCaptures = captures.current;
+    const previewCamera = kind === 'camera' && call?.type === 'video' && call.direction === 'outgoing'
+      && (call.phase === 'waiting' || call.phase === 'ringing');
+    if ((call?.phase !== 'active' && !previewCamera) || callCaptures[kind] || pending.current.has(kind)) return;
     pending.current.add(kind);
-    update({ mediaPending: true, mediaError: '' });
+    update({ mediaPending: true });
     try {
       const stream = kind === 'screen' ? await devices.getDisplayMedia({ video: true, audio: false })
         : await devices.getUserMedia({ audio: kind === 'mic', video: kind === 'camera' });
-      if (active.current?.id !== id) { stop(stream); return; }
-      captures.current[kind] = stream;
+      if (captures.current !== callCaptures) { stop(stream); return; }
+      callCaptures[kind] = stream;
       stream.getTracks()[0]?.addEventListener('ended', () => {
         if (captures.current[kind] !== stream) return;
         delete captures.current[kind];
@@ -159,11 +164,11 @@ export default function useServerCalls(socket, chat) {
       }, { once: true });
       syncTracks();
     } catch (failure) {
-      if (active.current?.id !== id || (kind === 'screen' && failure.name === 'NotAllowedError')) return;
+      if (captures.current !== callCaptures || (kind === 'screen' && failure.name === 'NotAllowedError')) return;
       update({ mediaError: kind === 'mic' ? 'Không mở được micrô.' : kind === 'camera'
         ? 'Không mở được camera. Hãy kiểm tra thiết bị và quyền truy cập.' : 'Không thể chia sẻ màn hình. Vui lòng thử lại.' });
     } finally {
-      if (active.current?.id === id) {
+      if (captures.current === callCaptures) {
         pending.current.delete(kind);
         update({ mediaPending: pending.current.size > 0 });
       }
@@ -187,7 +192,7 @@ export default function useServerCalls(socket, chat) {
   }
 
   function connect(call, acceptedAt) {
-    if (active.current?.id !== call.id || peer.current) return;
+    if (active.current?.id !== call.id || active.current.phase === 'finishing' || peer.current) return;
     const { id, direction } = call;
     put({ ...call, phase: 'active', connectedAt: Date.parse(acceptedAt) || Date.now() });
     peer.current = createCallPeer({
@@ -196,10 +201,11 @@ export default function useServerCalls(socket, chat) {
       onStreams: (remote) => { if (active.current?.id === id) update({ remote }); },
       onFailure: () => mediaFailure(id),
     });
+    syncTracks();
     if (direction === 'outgoing') peer.current.offer();
     for (const event of early.current.splice(0)) handlePeer(...event);
     capture('mic');
-    if (call.type === 'video') capture('camera');
+    if (call.type === 'video' && direction === 'incoming') capture('camera');
   }
 
   async function accept() {
@@ -252,7 +258,10 @@ export default function useServerCalls(socket, chat) {
       delete captures.current[kind];
       stop(stream);
       syncTracks();
-    } else capture(kind, event?.currentTarget.ownerDocument.defaultView.navigator.mediaDevices);
+    } else {
+      update({ mediaError: '' });
+      capture(kind, event?.currentTarget.ownerDocument.defaultView.navigator.mediaDevices);
+    }
   }
 
   function receive({ type, requestId, data }) {

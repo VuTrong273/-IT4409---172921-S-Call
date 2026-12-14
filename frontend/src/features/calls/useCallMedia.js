@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 function release(capture) {
   capture?.stream?.getTracks().forEach((track) => track.stop());
 }
 
-export default function useCallMedia(active) {
+export default function useCallMedia(active, autoCamera, mediaWindow) {
   const requests = useRef({});
   const [streams, setStreams] = useState({});
   const [pending, setPending] = useState(false);
@@ -29,7 +29,7 @@ export default function useCallMedia(active) {
     if (!active || Object.values(requests.current).some((capture) => !capture.stream)) return;
 
     // The popup owns the click and the user activation for the screen picker.
-    const ownerWindow = event.currentTarget.ownerDocument.defaultView;
+    const ownerWindow = event?.currentTarget.ownerDocument.defaultView ?? mediaWindow;
     const devices = ownerWindow.navigator.mediaDevices;
     const camera = kind === 'camera';
     const method = camera ? 'getUserMedia' : 'getDisplayMedia';
@@ -63,6 +63,9 @@ export default function useCallMedia(active) {
       }
     }
   }
+
+  const startPreview = useEffectEvent(() => { toggle('camera'); });
+  useEffect(() => { if (autoCamera) startPreview(); }, [autoCamera]);
 
   return { camera: streams.camera, screen: streams.screen, pending, error, toggle };
 }

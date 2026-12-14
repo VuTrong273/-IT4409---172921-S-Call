@@ -13,7 +13,7 @@ function MessageContent({ message, onImage, onCallAgain, time, imageRef }) {
     const duration = message.callResult === 'completed'
       ? formatCallElapsed(message.callDuration)
       : message.callResult && callResultLabel({ result: message.callResult, direction: message.callDirection });
-    return <div className="chat-bubble chat-call-event" data-direction={message.callDirection}>
+    return <div className="chat-bubble chat-call-event" data-direction={message.callDirection} data-result={message.callResult}>
       <div className="chat-call-event-summary">
         <span className="chat-call-event-icon" aria-hidden="true">
           <Icon name={message.callType === 'video' ? 'video' : 'phone'} />

@@ -1,5 +1,6 @@
 import { translateWorkspace as t } from '../workspaceLanguage.js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import ChatDialog from './ChatDialog.jsx';
 
 const titles = { set: 'Đặt mã PIN', change: 'Đổi mã PIN', disable: 'Tắt khóa PIN', unlock: 'Mở khóa hội thoại' };
@@ -37,7 +38,16 @@ export default function ConversationPin({ action, allowPassword, onClose, onSubm
   const mode = usePassword ? 'disable' : action;
   const canSwitch = allowPassword && (action === 'unlock' || action === 'disable');
   const valid = usePassword ? password.length > 0 : pin.length === 4 && (!changing || currentPin.length === 4);
-  useEffect(() => { inputRef.current?.focus(); }, [usePassword]);
+  function switchCredential() {
+    // Commit the replacement field before the tap ends so mobile can focus it directly.
+    flushSync(() => {
+      setUsePassword((current) => !current);
+      setPin('');
+      setPassword('');
+      setError('');
+    });
+    inputRef.current?.focus({ preventScroll: true });
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -51,7 +61,7 @@ export default function ConversationPin({ action, allowPassword, onClose, onSubm
         if (usePassword) setPassword('');
         else if (changing) setCurrentPin('');
         else setPin('');
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       }
     } finally {
       pending.current = false;
@@ -72,9 +82,9 @@ export default function ConversationPin({ action, allowPassword, onClose, onSubm
         <PinInput label={changing ? "Mã PIN mới" : "Nhập 4 chữ số"} value={pin} onChange={setPin}
           inputRef={changing ? undefined : inputRef} errorId={!changing && error ? errorId : undefined} />
       </>}
-      {canSwitch && <button type="button" className="chat-pin-switch" disabled={busy} onClick={() => {
-        setUsePassword(!usePassword); setPin(''); setPassword(''); setError('');
-      }}>{t(usePassword ? "Dùng mã PIN" : "Quên mã PIN?")}</button>}
+      {canSwitch && <button type="button" className="chat-pin-switch" disabled={busy} onClick={switchCredential}>
+        {t(usePassword ? "Dùng mã PIN" : "Quên mã PIN?")}
+      </button>}
       {error && <p id={errorId} className="chat-pin-error" role="alert">{error}</p>}
       <div className="chat-dialog-actions">
         <button type="button" className="chat-dialog-cancel" onClick={onClose}>{t("Hủy")}</button>
