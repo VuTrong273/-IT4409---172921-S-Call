@@ -2,8 +2,6 @@ import { useSettingsLanguage } from './settingsLanguage.js';
 import { Link, useSearchParams } from 'react-router';
 import { WORKSPACE_PATHS } from '../../app/workspaceRoutes.js';
 import AppearanceSettings from './components/AppearanceSettings.jsx';
-import { isDemoSession } from '../auth/demoAccount.js';
-import { getSession } from '../../lib/session.js';
 import PrivacySettings from './components/PrivacySettings.jsx';
 import SettingsIcon from './components/SettingsIcon.jsx';
 import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
@@ -24,7 +22,6 @@ const sections = [
 export default function SettingsWorkspace({ profile, mobileAccount, theme, onThemeChange, preferences, onPreferenceChange, blockedUsers, onUnblock }) {
   const { language, t } = useSettingsLanguage();
   const [params] = useSearchParams();
-  const demo = isDemoSession(getSession());
   const selectedSection = sections.find((item) => item.id === params.get('section'));
   const current = selectedSection ?? sections[0];
   return <section className="settings-workspace compact-directory" data-section-open={Boolean(selectedSection)} lang={language} aria-label={t("Cài đặt ứng dụng")}>
@@ -42,7 +39,7 @@ export default function SettingsWorkspace({ profile, mobileAccount, theme, onThe
         <h2 id="settings-title">{t(current.label)}</h2>
       </header>
       {current.id === 'privacy' ? <PrivacySettings blockedUsers={blockedUsers} onUnblock={onUnblock} /> :
-      current.id === 'security' ? <SecuritySettings role={profile.role} demo={demo} /> :
+      current.id === 'security' ? <SecuritySettings role={profile.role} /> :
         <div className="settings-scroll" key={current.id}><div className="settings-content">
           {current.id === 'general' && <GeneralSettings />}
           {current.id === 'appearance' && <AppearanceSettings theme={theme} onThemeChange={onThemeChange} preferences={preferences} onPreferenceChange={onPreferenceChange} />}

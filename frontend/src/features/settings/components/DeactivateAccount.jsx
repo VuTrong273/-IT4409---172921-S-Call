@@ -4,14 +4,14 @@ import SettingsPasswordField from './SettingsPasswordField.jsx';
 import { api, setAccessToken } from '../../../lib/api.js';
 import { getSession, saveSession } from '../../../lib/session.js';
 
-export default function DeactivateAccount({ demo, onCancel }) {
+export default function DeactivateAccount({ onCancel }) {
   const { t } = useSettingsLanguage();
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
-    if (!password || busy || demo) return;
+    if (!password || busy) return;
     const userId = getSession()?.user.id;
     setBusy(true);
     setNotice('');
@@ -31,7 +31,7 @@ export default function DeactivateAccount({ demo, onCancel }) {
       {notice && <p className="settings-error" role="alert">{notice}</p>}
       <div className="settings-security-actions">
         <button type="button" className="settings-button settings-button-secondary" disabled={busy} onClick={onCancel}>{t("Hủy")}</button>
-        <button type="submit" className="settings-button settings-button-danger" disabled={!password || busy || demo}>{busy ? t("Đang xử lý…") : t("Xác nhận vô hiệu hóa")}</button>
+        <button type="submit" className="settings-button settings-button-danger" disabled={!password || busy}>{busy ? t("Đang xử lý…") : t("Xác nhận vô hiệu hóa")}</button>
       </div>
     </form>
   </>;

@@ -13,19 +13,17 @@ function requestContact(request, direction) {
   };
 }
 
-export default function useServerFriends(enabled) {
+export default function useServerFriends() {
   const [lists, setLists] = useState(empty);
   const [known, setKnown] = useState({});
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(enabled);
-  // Biệt danh tôi đặt cho người khác (chỉ tôi thấy): userId -> nickname
+  const [loading, setLoading] = useState(true);
   const [nicknames, setNicknames] = useState({});
   const pending = useRef(new Set());
   const refresh = () => setRevision((value) => value + 1);
 
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     Promise.all([
@@ -45,14 +43,13 @@ export default function useServerFriends(enabled) {
       .catch((failure) => { if (!signal.aborted) setError(failure.message); })
       .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [enabled, revision]);
+  }, [revision]);
 
   useEffect(() => {
-    if (!enabled) return;
     const revalidate = () => { if (!document.hidden) setRevision((value) => value + 1); };
     document.addEventListener('visibilitychange', revalidate);
     return () => document.removeEventListener('visibilitychange', revalidate);
-  }, [enabled]);
+  }, []);
 
   function receiveNickname({ userId, nickname }) {
     setNicknames((current) => {
@@ -168,7 +165,7 @@ export default function useServerFriends(enabled) {
 
   return {
     ...Object.fromEntries(Object.entries(lists).map(([key, users]) => [key, users.map(withNickname)])),
-    remote: true, loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile,
+    loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile,
     nicknames, setNickname, receiveNickname,
     isBlocked: (id) => directory.get(id)?.relationship === 'blocked',
     sendRequest: (person) => mutate(person.id, '/friend-requests', 'POST', { receiverId: person.id }, 'request_sent',

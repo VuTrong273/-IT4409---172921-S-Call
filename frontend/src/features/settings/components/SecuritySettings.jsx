@@ -4,7 +4,7 @@ import ActionIcon from '../../conversations/components/ConversationActionIcon.js
 import ChangePasswordForm from './ChangePasswordForm.jsx';
 import DeactivateAccount from './DeactivateAccount.jsx';
 
-export default function SecuritySettings({ role, demo }) {
+export default function SecuritySettings({ role }) {
   const { t } = useSettingsLanguage();
   const [form, setForm] = useState(null);
   const [open, setOpen] = useState(false);
@@ -56,8 +56,8 @@ export default function SecuritySettings({ role, demo }) {
               <h3 id="security-form-heading">{t(passwordForm ? "Đổi mật khẩu" : "Vô hiệu hóa tài khoản")}</h3>
             </header>
             <div className="settings-editor">
-              {passwordForm ? <ChangePasswordForm key={String(open)} demo={demo} onCancel={closeForm} /> :
-                canDeactivate && <DeactivateAccount key={String(open)} demo={demo} onCancel={closeForm} />}
+              {passwordForm ? <ChangePasswordForm key={String(open)} onCancel={closeForm} /> :
+                canDeactivate && <DeactivateAccount key={String(open)} onCancel={closeForm} />}
             </div>
           </div>
         </div>}

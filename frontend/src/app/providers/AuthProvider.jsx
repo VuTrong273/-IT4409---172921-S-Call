@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { getSession, saveSession, subscribeSession } from '../../lib/session.js';
 import { refreshSession, setAccessToken } from '../../lib/api.js';
-import { isDemoSession } from '../../features/auth/demoAccount.js';
 
 const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
@@ -10,7 +9,6 @@ export function AuthProvider({ children }) {
   const [error, setError] = useState('');
   async function restore() {
     setError(''); setReady(false);
-    if (isDemoSession(getSession())) { setReady(true); return; }
     try { await refreshSession(); setReady(true); }
     catch { if (!getSession()) setReady(true); else setError('Không thể khôi phục phiên. Kiểm tra kết nối rồi thử lại.'); }
   }

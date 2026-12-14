@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api.js';
 import { isValidAccountIdentifier, isValidNewPassword, isValidUsername } from '../../../lib/authValidation.js';
 import { useAuth } from '../../../app/providers/AuthProvider.jsx';
-import { demoLogin } from '../demoAccount.js';
 
 function apiErrorMessage(error) {
   if (error.code === 'INVALID_CREDENTIALS') return 'Email/username hoặc mật khẩu chưa chính xác.';
@@ -61,7 +60,7 @@ export default function useAuthForm(mode) {
       const body = isRegister
         ? { email, username, displayName, password: values.password }
         : { identifier: values.identifier.trim(), password: values.password };
-      const result = (!isRegister && demoLogin(body.identifier, body.password)) || await api(isRegister ? '/auth/register' : '/auth/login', { method: 'POST', body });
+      const result = await api(isRegister ? '/auth/register' : '/auth/login', { method: 'POST', body });
       signIn(result);
       navigate(roleHome(result.user.role));
     } catch (requestError) {

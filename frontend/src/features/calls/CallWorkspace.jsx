@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { Avatar, Icon, IconButton } from '../conversations/components/ChatPrimitives.jsx';
 import { translateWorkspace as t } from '../conversations/workspaceLanguage.js';
 import { callContactName, callResultLabel, callTypeLabel, formatCallDuration } from './callModel.js';
-import useCallMedia from './useCallMedia.js';
 import './CallWorkspace.css';
 
 function CallAction({ children, tone, className = '', ...props }) {
@@ -56,15 +55,12 @@ function CallDialog({ call, theme, onClose, children }) {
   </dialog>;
 }
 
-function CallStage({ call, theme, profile, live, mediaWindow, onAccept, onFinish, onToggle, onBack, onRetry }) {
+function CallStage({ call, theme, profile, mediaWindow, onAccept, onFinish, onToggle, onBack, onRetry }) {
   const active = call.phase === 'active';
   const previewCaller = call.type === 'video' && call.direction === 'outgoing'
     && (call.phase === 'waiting' || call.phase === 'ringing');
   const shareNoteId = useId();
-  const preview = useCallMedia(!live && (active || previewCaller), !live && previewCaller, mediaWindow);
-  const { camera, screen, pending, error, toggle } = live ? {
-    camera: call.camera, screen: call.screen, pending: call.mediaPending, error: call.mediaError, toggle: onToggle,
-  } : preview;
+  const { camera, screen, mediaPending: pending, mediaError: error } = call;
   const canShareScreen = Boolean(screen) || typeof mediaWindow.navigator.mediaDevices?.getDisplayMedia === 'function';
   const shareUnavailable = active && !canShareScreen;
   const shareNote = shareUnavailable && t(mediaWindow.isSecureContext
@@ -118,9 +114,9 @@ function CallStage({ call, theme, profile, live, mediaWindow, onAccept, onFinish
       {(waiting || ringing || active) && <div className="call-controls call-controls-live">
         <CallControl icon="share" className="call-share-control" label={screen ? t("Dừng chia sẻ") : t("Chia sẻ màn hình")}
           tone={screen ? 'primary' : undefined} disabled={!active || !canShareScreen || (pending && !screen)}
-          aria-describedby={shareUnavailable ? shareNoteId : undefined} onClick={(event) => toggle('screen', event)} />
+          aria-describedby={shareUnavailable ? shareNoteId : undefined} onClick={(event) => onToggle('screen', event)} />
         <div className="call-actions call-controls-center">
-          <CallControl icon="camera" off={!camera} label={camera ? t("Tắt camera") : t("Bật camera")} disabled={!active || (pending && !camera)} onClick={(event) => toggle('camera', event)} />
+          <CallControl icon="camera" off={!camera} label={camera ? t("Tắt camera") : t("Bật camera")} disabled={!active || (pending && !camera)} onClick={(event) => onToggle('camera', event)} />
           <CallControl icon="hangup" label={active ? t("Kết thúc") : t("Hủy cuộc gọi")} tone="danger" onClick={() => onFinish(active ? 'completed' : 'cancelled')} />
           <CallControl icon="mic" off={!call.mic} label={call.mic ? t("Tắt mic") : t("Bật mic")} disabled={!active} onClick={(event) => onToggle('mic', event)} />
         </div>

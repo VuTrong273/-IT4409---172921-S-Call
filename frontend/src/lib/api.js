@@ -1,5 +1,4 @@
 import { getSession, saveSession } from './session.js';
-import { isDemoSession } from '../features/auth/demoAccount.js';
 export const API_BASE = '/api/v1';
 
 export class ApiError extends Error {
@@ -43,7 +42,6 @@ export function refreshSession() {
   if (refreshing) return refreshing;
   const previous = getSession();
   if (!previous) return Promise.reject(new ApiError(401, { code: 'UNAUTHORIZED' }));
-  if (isDemoSession(previous)) return Promise.resolve(previous.tokens.accessToken);
   refreshing = request('/auth/refresh', { method: 'POST', body: { refreshToken: previous.tokens.refreshToken } })
     .then((tokens) => {
       if (!tokens?.accessToken || !tokens.refreshToken) throw new Error('Phản hồi phiên đăng nhập không hợp lệ.');
@@ -61,7 +59,6 @@ export function refreshSession() {
 }
 
 export async function api(path, options = {}) {
-  if (getSession()?.demo) throw new ApiError(503, { code: 'DEMO_MODE', message: 'Chế độ demo chỉ hỗ trợ xem giao diện, chưa kết nối dữ liệu máy chủ.' });
   const publicRequest = ['/auth/login', '/auth/register', '/auth/forgot-password', '/auth/reset-password'].includes(path);
   const token = publicRequest ? null : getSession()?.tokens.accessToken ?? accessToken;
   try { return await request(path, options, token); }
@@ -82,6 +79,6 @@ export async function api(path, options = {}) {
 
 export async function logoutSession() {
   const current = getSession();
-  try { if (current && !current.demo) await request('/auth/logout', { method: 'POST', body: { refreshToken: current.tokens.refreshToken } }, current.tokens.accessToken); }
+  try { if (current) await request('/auth/logout', { method: 'POST', body: { refreshToken: current.tokens.refreshToken } }, current.tokens.accessToken); }
   finally { invalidateSession(); }
 }

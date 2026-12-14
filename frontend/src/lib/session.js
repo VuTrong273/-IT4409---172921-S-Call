@@ -3,7 +3,7 @@ const listeners = new Set();
 let session = null;
 try { session = JSON.parse(sessionStorage.getItem(KEY)); } catch { /* Storage unavailable. */ }
 if (!session?.tokens?.refreshToken || !session?.user) session = null;
-if (session?.demo && !import.meta.env.DEV) session = null;
+if (session?.demo) session = null;
 export const getSession = () => session;
 export const subscribeSession = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 export function saveSession(next) {

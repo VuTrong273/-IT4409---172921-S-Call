@@ -86,7 +86,6 @@ button[type="submit"]:disabled { opacity: .45; cursor: not-allowed; }
   }
 }
 
-.landing-page,
 .auth-login,
 .auth-register {
   --color-surface: #ffffff;
