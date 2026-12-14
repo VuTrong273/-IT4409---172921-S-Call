@@ -38,13 +38,3 @@ export function callDirectionLabel(type, direction) {
 export function formatCallTime(date) {
   return new Date(date).toLocaleTimeString(workspaceLocale(), { hour: '2-digit', minute: '2-digit' });
 }
-
-export function callMessageEntry(call) {
-  const createdAt = new Date(call.endedAt).toISOString();
-  return {
-    id: call.id, kind: 'call', callType: call.type, callDirection: call.direction, callResult: call.result,
-    callDuration: call.duration, callStartedAt: new Date(call.createdAt ?? call.endedAt).toISOString(),
-    text: callDirectionLabel(call.type, call.direction) + ' · ' + callResultLabel(call),
-    time: formatCallTime(createdAt), createdAt,
-  };
-}

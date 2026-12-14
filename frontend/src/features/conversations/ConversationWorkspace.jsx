@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { WORKSPACE_PATHS } from '../../app/workspaceRoutes.js';
 import useScrollIndicator from '../../components/useScrollIndicator.js';
 import FriendsWorkspace from '../friends/FriendsWorkspace.jsx';
-import useFriends from '../friends/hooks/useFriends.js';
+import useServerFriends from '../friends/hooks/useServerFriends.js';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
 import useProfile from '../profile/hooks/useProfile.js';
 import ProfilePanel from '../profile/ProfilePanel.jsx';
@@ -13,10 +13,9 @@ import usePreferences from '../settings/hooks/usePreferences.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CallHistory, CallLauncher, CallPopup } from '../calls/CallWorkspace.jsx';
 import useCallWindow from '../calls/useCallWindow.js';
-import usePreviewCalls from '../calls/usePreviewCalls.js';
 import useServerCalls from '../calls/useServerCalls.js';
 import useCallTone from '../calls/useCallTone.js';
-import useConversations from './hooks/useConversations.js';
+import useServerConversations from './hooks/useServerConversations.js';
 import useWorkspaceSocket from './hooks/useWorkspaceSocket.js';
 import useConversationTyping from './hooks/useConversationTyping.js';
 import ChatSidebar from './components/ChatSidebar.jsx';
@@ -67,13 +66,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const profileBackground = location.state?.profileBackground;
   const tab = ownProfileOpen ? profileBackground || 'chat' : routeTab;
   const backToFriends = routeTab === 'chat' && Boolean(location.state?.fromFriends);
-  const friends = useFriends();
+  const friends = useServerFriends();
   const contacts = friends.friends.map((user) => ({ ...user, name: user.displayName }));
   const socket = useRef(null);
-  const chat = useConversations(contacts, tab === 'chat', socket);
-  useWorkspaceSocket(chat.remote, (frame) => {
+  const chat = useServerConversations(contacts, tab === 'chat', socket);
+  useWorkspaceSocket(true, (frame) => {
     const { type, data } = frame;
-    serverCalls.receive(frame);
+    calls.receive(frame);
     if (type === 'workspace.disconnected') chat.invalidateHistoryCheckpoints();
     if (type === 'workspace.connected' || type.startsWith('friend.')) friends.refresh();
     if (type === 'presence.updated') friends.receivePresence(data);
@@ -85,14 +84,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     if (type === 'message.new') chat.receiveMessage(data);
     if (type === 'message.recalled') { chat.receiveRecall(data); chat.refresh(); }
   }, socket);
-  const serverCalls = useServerCalls(socket, chat);
-  const previewCalls = usePreviewCalls();
-  const calls = chat.remote ? serverCalls : previewCalls;
+  const calls = useServerCalls(socket, chat);
   const callWindow = useCallWindow(calls.current, calls);
   const currentCall = calls.current;
-  const enableCallAudio = useCallTone(currentCall, chat.remote, socket);
-  const latestCall = calls.history[0];
-  const recordedCall = useRef(null);
+  const enableCallAudio = useCallTone(currentCall, true, socket);
   const showScrollbar = useScrollIndicator();
   const sidebarNoticeTimers = useRef(new Map());
   const { profile, saveProfile } = useProfile();
@@ -119,9 +114,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const [image, setImage] = useState(null);
   const [viewedProfile, setViewedProfile] = useState(null);
   const viewedProfileId = viewedProfile?.id;
-  const [demoPins, setPins] = useState({});
-  const [unlocked, setUnlocked] = useState({});
-  const pins = chat.remote ? Object.fromEntries(chat.people.filter((person) => person.isLocked).map((person) => [person.id, true])) : demoPins;
+  const pins = Object.fromEntries(chat.people.filter((person) => person.isLocked).map((person) => [person.id, true]));
   const [pinAction, setPinAction] = useState(null);
   const [rowAction, setRowAction] = useState(null);
   const [replyToId, setReplyToId] = useState(null);
@@ -131,7 +124,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const profileIsBlocked = profileRelationship === 'blocked';
   const mutualGroups = viewedProfile ? chat.people.filter((person) => person.type === 'group'
     && person.members?.some((member) => member.id === viewedProfile.id)) : [];
-  const isUnlocked = (id) => chat.remote ? chat.hasUnlock(id) : unlocked[id];
+  const isUnlocked = chat.hasUnlock;
   const profileChatLocked = viewedProfile && pins[viewedProfile.id] && !isUnlocked(viewedProfile.id);
   const activeRelationship = friends.getUser(chat.active?.id)?.relationship;
   const activeContactBlocked = activeRelationship === 'blocked';
@@ -142,7 +135,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const requestSent = activeRelationship === 'request_sent';
   const requestReceived = activeRelationship === 'request_received';
   const isLocked = !!pins[chat.active?.id] && !isUnlocked(chat.active?.id);
-  const typing = useConversationTyping(socket, chat.remote && tab === 'chat' && !isLocked && !activeContactBlocked
+  const typing = useConversationTyping(socket, tab === 'chat' && !isLocked && !activeContactBlocked
     ? chat.active?.conversationId : undefined, profile?.id);
   const typingContacts = typing.typingUsers.map((id) => chat.active?.type === 'group'
     ? chat.active.members?.find((member) => member.id === id) || friends.getUser(id) || { id }
@@ -168,10 +161,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     }
   }, [calls.error, chat.error, friends.error]);
   useEffect(() => {
-    if (!chat.remote || !chat.active?.id) return;
+    if (!chat.active?.id) return;
     setMobileChat(true);
     setArchived(Boolean(chat.active.archived && !chat.active.pinned));
-  }, [chat.remote, chat.active?.id]);
+  }, [chat.active?.id]);
   const activeChatId = chat.active?.id;
   useEffect(() => {
     if (tab !== 'chat' || !activeChatId) return;
@@ -181,7 +174,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     return () => narrowWindow.removeEventListener('change', openActiveChat);
   }, [tab, activeChatId]);
   useEffect(() => {
-    if (!viewedProfileId || !friends.remote) return;
+    if (!viewedProfileId) return;
     const controller = new AbortController();
     friends.loadProfile(viewedProfileId, controller.signal).then((user) => {
       if (user && !controller.signal.aborted) {
@@ -189,7 +182,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       }
     });
     return () => controller.abort();
-  }, [viewedProfileId, friends.remote]);
+  }, [viewedProfileId]);
   useEffect(() => {
     if (tab === 'friends') friends.refresh?.();
   }, [tab]);
@@ -213,12 +206,6 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   useEffect(() => {
     if (!otherPins.length || isLocked) setShowPinList(false);
   }, [otherPins.length, isLocked]);
-
-  useEffect(() => {
-    if (!latestCall || recordedCall.current === latestCall.id) return;
-    recordedCall.current = latestCall.id;
-    chat.recordCall(latestCall);
-  }, [latestCall, chat.recordCall]);
 
   useEffect(() => {
     const pendingNotices = sidebarNoticeTimers.current;
@@ -336,7 +323,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       showWorkspaceNotice(t("Bạn đang có một cuộc gọi."), 'callOutgoing');
       return;
     }
-    if (chat.remote) enableCallAudio();
+    enableCallAudio();
     callWindow.open(type);
     calls.start(person, type);
   }
@@ -411,8 +398,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }
   function requestPin(action, id = chat.active.id) {
     if (action === 'lock') {
-      if (chat.remote) chat.lock(id);
-      else setUnlocked((current) => ({ ...current, [id]: false }));
+      chat.lock(id);
       closeSearch(); setJumpTarget(null); setDetailsRequested(false);
     }
     else setPinAction({ action, id });
@@ -426,30 +412,9 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   async function submitPin(credentials) {
     if (!pinAction) return '';
     const { id } = pinAction;
-    const { pin, currentPin, password } = credentials;
-    const action = password !== undefined ? 'disable' : pinAction.action;
-    if (chat.remote) {
-      try { await chat.submitPin(action, id, credentials); }
-      catch (failure) { return failure.message; }
-      setPinAction(null);
-      if (id === chat.active?.id) { closeSearch(); setJumpTarget(null); setDetailsRequested(false); }
-      return '';
-    }
-    const entry = pins[id];
-    if (action !== 'set' && entry?.blockedUntil > Date.now()) return t("Đã nhập sai 5 lần. Vui lòng thử lại sau 5 phút.");
-    if (action !== 'set' && (action === 'change' ? currentPin : pin) !== entry?.code) {
-      const attempts = (entry?.blockedUntil && entry.blockedUntil <= Date.now() ? 0 : entry?.attempts || 0) + 1;
-      setPins((current) => ({ ...current, [id]: { ...entry, attempts, blockedUntil: attempts >= 5 ? Date.now() + 300000 : 0 } }));
-      return attempts >= 5 ? t("Đã nhập sai 5 lần. Vui lòng thử lại sau 5 phút.") : t("Mã PIN chưa chính xác.");
-    }
-    if (action === 'set' || action === 'change') {
-      setPins((current) => ({ ...current, [id]: { code: pin, attempts: 0 } }));
-      setUnlocked((current) => ({ ...current, [id]: false }));
-    } else if (action === 'disable') setPins((current) => { const next = { ...current }; delete next[id]; return next; });
-    else {
-      setUnlocked((current) => ({ ...current, [id]: true }));
-      setPins((current) => ({ ...current, [id]: { ...entry, attempts: 0, blockedUntil: 0 } }));
-    }
+    const action = credentials.password !== undefined ? 'disable' : pinAction.action;
+    try { await chat.submitPin(action, id, credentials); }
+    catch (failure) { return failure.message; }
     setPinAction(null);
     if (id === chat.active?.id) { closeSearch(); setJumpTarget(null); setDetailsRequested(false); }
     return '';
@@ -501,10 +466,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     if (!pending) return;
     clearTimeout(pending.timer);
     sidebarNoticeTimers.current.delete(id);
-    if (pending.snapshot) {
-      if (undo) chat.restoreHistory(pending.snapshot);
-      else chat.discardHistory(pending.snapshot);
-    }
+    if (undo && pending.snapshot) chat.restoreHistory(pending.snapshot);
     setSidebarNotices((current) => current.filter((item) => item.id !== id));
   }
 
@@ -549,10 +511,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const profileNotices = ownProfileOpen ? sidebarNotices.filter((item) => item.inProfile) : [];
   const workspaceNotices = sidebarNotices.filter((item) => (tab === 'chat' || item.workspaceFeedback) && !(ownProfileOpen && item.inProfile));
 
-  const attachmentAccess = chat.remote ? {
+  const attachmentAccess = {
     getUrl: chat.getAttachmentUrl,
     onDownloadError: (failure) => showWorkspaceNotice(failure.message || t("Không tải được tệp."), 'info'),
-  } : null;
+  };
   const toggleTheme = () => setTheme(dark ? 'light' : 'dark');
   const mobileAccount = <AccountMenu mobile profile={profile} dark={dark} onToggleTheme={toggleTheme} onOpenProfile={openOwnProfile} />;
   return <AttachmentAccess.Provider value={attachmentAccess}><div lang={language} className={`chat-workspace user-workspace chat-font-${preferences.fontSize} ${dark ? 'chat-dark' : ''} ${tab === 'chat' && (mobileChat || (backToFriends && activeChatId)) ? 'chat-mobile-open' : ''} ${tab === 'calls' ? 'call-history-view' : ''} ${tab === 'friends' ? 'friends-active' : ''} ${tab === 'settings' ? 'settings-active' : ''}`} onScrollCapture={showScrollbar} onKeyDown={(event) => {
@@ -690,8 +652,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
         if (await friends.removeFriend(viewedProfile.id) === false) return;
         setViewedProfile(null);
       } : undefined} />}
-    <CallPopup call={currentCall} live={chat.remote} container={callWindow.container} dark={dark} profile={profile} onAccept={() => {
-      if (chat.remote) callWindow.open(currentCall.type);
+    <CallPopup call={currentCall} container={callWindow.container} dark={dark} profile={profile} onAccept={() => {
+      callWindow.open(currentCall.type);
       calls.accept();
     }} onFinish={finishCall}
       onToggle={calls.toggle} onBack={calls.dismiss} onRetry={() => startCall(currentCall.person, currentCall.type)} />
@@ -716,7 +678,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
         else setImage(null);
         deleteMessageForMe(viewedImage.id, imageConversation.id);
       } : undefined} />}
-    {pinAction && <ConversationPin key={pinAction.id + pinAction.action} action={pinAction.action} allowPassword={chat.remote}
+    {pinAction && <ConversationPin key={pinAction.id + pinAction.action} action={pinAction.action} allowPassword
       onClose={() => setPinAction(null)} onSubmit={submitPin} />}
     {rowAction && <MuteConversationDialog
       onClose={() => setRowAction(null)}

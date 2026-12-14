@@ -14,12 +14,12 @@ function requestContact(request, direction) {
   };
 }
 
-export default function useServerFriends(enabled) {
+export default function useServerFriends() {
   const [lists, setLists] = useState(empty);
   const [known, setKnown] = useState({});
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(true);
   const [nicknames, setNicknames] = useState(() => {
     try { return JSON.parse(localStorage.getItem(`scall-nicknames:${getSession()?.user.id}`)) ?? {}; }
     catch { return {}; }
@@ -28,7 +28,6 @@ export default function useServerFriends(enabled) {
   const refresh = () => setRevision((value) => value + 1);
 
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
     Promise.all(['/friends', '/friend-requests?direction=incoming', '/friend-requests?direction=outgoing', '/blocks']
@@ -45,14 +44,13 @@ export default function useServerFriends(enabled) {
       .catch((failure) => { if (!signal.aborted) setError(failure.message); })
       .finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [enabled, revision]);
+  }, [revision]);
 
   useEffect(() => {
-    if (!enabled) return;
     const revalidate = () => { if (!document.hidden) setRevision((value) => value + 1); };
     document.addEventListener('visibilitychange', revalidate);
     return () => document.removeEventListener('visibilitychange', revalidate);
-  }, [enabled]);
+  }, []);
 
   function setNickname(id, nickname) {
     const next = { ...nicknames, [id]: nickname };
@@ -151,7 +149,7 @@ export default function useServerFriends(enabled) {
 
   return {
     ...Object.fromEntries(Object.entries(lists).map(([key, users]) => [key, users.map(withNickname)])),
-    remote: true, loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile, setNickname,
+    loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile, setNickname,
     isBlocked: (id) => directory.get(id)?.relationship === 'blocked',
     sendRequest: (person) => mutate(person.id, '/friend-requests', 'POST', { receiverId: person.id }, 'request_sent',
       { ...person, displayName: person.displayName || person.name }),

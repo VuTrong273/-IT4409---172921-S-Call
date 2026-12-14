@@ -1,20 +1,18 @@
 import { translateWorkspace as t } from '../../conversations/workspaceLanguage.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAuth } from '../../../app/providers/AuthProvider.jsx';
 import { api } from '../../../lib/api.js';
 import { getSession, saveSession } from '../../../lib/session.js';
 
 export default function useProfile() {
   const { session } = useAuth();
-  const [demoProfile, setDemoProfile] = useState(null);
   const version = useRef(0);
   const userId = session?.user?.id;
-  const demo = session?.demo;
-  const user = demo && demoProfile?.id === userId ? demoProfile : session?.user;
+  const user = session?.user;
   const profile = { ...user, displayName: user?.displayName ?? '', bio: user?.bio ?? '', avatarUrl: user?.avatarUrl ?? '' };
 
   useEffect(() => {
-    if (!userId || demo) return;
+    if (!userId) return;
     const request = new AbortController();
     const initialVersion = version.current;
     api('/users/me', { signal: request.signal }).then((next) => {
@@ -24,10 +22,9 @@ export default function useProfile() {
       }
     }).catch(() => { /* Keep the profile returned by login if the refresh fails. */ });
     return () => request.abort();
-  }, [userId, demo]);
+  }, [userId]);
 
   async function saveProfile(next, avatarFile) {
-    if (demo) { setDemoProfile(next); return; }
     version.current += 1;
     function applyProfile(update) {
       const current = getSession();

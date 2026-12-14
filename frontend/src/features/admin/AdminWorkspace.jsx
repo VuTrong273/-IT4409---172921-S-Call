@@ -5,7 +5,6 @@ import { useLanguage } from '../../app/useLanguage.js';
 import LanguageSelect from '../../components/LanguageSelect.jsx';
 import useScrollIndicator from '../../components/useScrollIndicator.js';
 import { logoutSession } from '../../lib/api.js';
-import { isDemoSession } from '../auth/demoAccount.js';
 import { Avatar } from '../conversations/components/ChatPrimitives.jsx';
 import ChatDialog from '../conversations/components/ChatDialog.jsx';
 import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
@@ -20,7 +19,6 @@ import useAppearance from '../settings/hooks/useAppearance.js';
 import AdminDialog from './AdminDialog.jsx';
 import { AdminAccounts, AdminAudit, AdminOverview } from './AdminViews.jsx';
 import { adminApi } from './adminApi.js';
-import { createDemoAdminApi } from './adminDemo.js';
 import { roleName, tr } from './adminPresentation.js';
 import './AdminWorkspace.css';
 
@@ -33,11 +31,9 @@ export default function AdminWorkspace({ section, session }) {
   const showScrollbar = useScrollIndicator();
   const accountMenuId = useId();
   const accountButton = useRef(null);
-  const demo = isDemoSession(session);
   const superAdmin = session.user.role === 'super_admin';
-  const canChangePassword = !superAdmin && !demo;
-  useWorkspaceSocket(!demo);
-  const [client] = useState(() => demo ? createDemoAdminApi(session.user) : adminApi);
+  const canChangePassword = !superAdmin;
+  useWorkspaceSocket(true);
   const [version, setVersion] = useState(0);
   const [action, setAction] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -149,9 +145,9 @@ export default function AdminWorkspace({ section, session }) {
         </div>
       </header>
       <div className="settings-scroll admin-scroll" key={view.key}>
-        {view.key === 'overview' && <AdminOverview client={client} version={version} onAction={openAction} />}
-        {(view.key === 'users' || view.key === 'accounts') && <AdminAccounts client={client} version={version} admins={view.key === 'accounts'} onAction={openAction} />}
-        {view.key === 'audit' && <AdminAudit client={client} version={version} />}
+        {view.key === 'overview' && <AdminOverview client={adminApi} version={version} onAction={openAction} />}
+        {(view.key === 'users' || view.key === 'accounts') && <AdminAccounts client={adminApi} version={version} admins={view.key === 'accounts'} onAction={openAction} />}
+        {view.key === 'audit' && <AdminAudit client={adminApi} version={version} />}
         {view.key === 'settings' && <div className="settings-content settings-sections">
           <GeneralSettings />
           <ThemeSettings theme={theme} onThemeChange={setTheme} />
@@ -170,6 +166,6 @@ export default function AdminWorkspace({ section, session }) {
       ? <ChatDialog title={tr('Đổi mật khẩu', 'Change password')} onClose={() => setAction(null)}>
         <ChangePasswordForm onCancel={() => setAction(null)} onSuccess={() => finishAction('changeOwnPassword')} />
       </ChatDialog>
-      : currentAction && <AdminDialog {...currentAction} client={client} onClose={() => setAction(null)} onSuccess={finishAction} />}
+      : currentAction && <AdminDialog {...currentAction} client={adminApi} onClose={() => setAction(null)} onSuccess={finishAction} />}
   </div>;
 }

@@ -74,7 +74,7 @@ function uploadBody(file) {
   return body;
 }
 
-export default function useServerConversations(enabled, friends, visible, socket) {
+export default function useServerConversations(friends, visible, socket) {
   const myId = getSession()?.user.id;
   const activeKey = `scall-server-active:${myId}`;
   const settingsKey = `scall-conversation-settings:${myId}`;
@@ -94,7 +94,7 @@ export default function useServerConversations(enabled, friends, visible, socket
   const [contentRevision, setContentRevision] = useState(0);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [cursors, setCursors] = useState({});
@@ -149,13 +149,11 @@ export default function useServerConversations(enabled, friends, visible, socket
   const draft = drafts[activeId] || '';
 
   useEffect(() => {
-    if (!enabled) return;
     try { if (activeId) sessionStorage.setItem(activeKey, activeId); else sessionStorage.removeItem(activeKey); }
     catch { /* Storage unavailable. */ }
-  }, [activeKey, activeId, enabled]);
+  }, [activeKey, activeId]);
 
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     const version = ++listVersion.current;
     listApi('/conversations', controller.signal).then((items) => {
@@ -165,18 +163,18 @@ export default function useServerConversations(enabled, friends, visible, socket
     }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [enabled, myId, revision]);
+  }, [myId, revision]);
 
   useEffect(() => {
     if (loaded && activeId && !activeRow) setActiveId(null);
   }, [loaded, activeId, activeRow]);
 
   useEffect(() => {
-    if (!enabled || !visible) return;
+    if (!visible) return;
     const refreshWhenVisible = () => { if (!document.hidden) refreshHistory(); };
     document.addEventListener('visibilitychange', refreshWhenVisible);
     return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
-  }, [enabled, visible]);
+  }, [visible]);
 
   function headersFor(id) {
     const entry = currentUnlocks.current[id];
@@ -252,15 +250,15 @@ export default function useServerConversations(enabled, friends, visible, socket
   const groupReadCursors = groupReads[conversationId];
   const locked = Boolean(activeRow?.isLocked && !token);
   useEffect(() => {
-    if (!enabled || !visible || !conversationId) return;
+    if (!visible || !conversationId) return;
     displayedThread.current = { id: conversationId };
     return () => {
       displayedThread.current = null;
       if (currentUnlocks.current[conversationId]) lock(conversationId);
     };
-  }, [enabled, visible, conversationId]);
+  }, [visible, conversationId]);
   useEffect(() => {
-    if (!enabled || !visible || !conversationId || locked) {
+    if (!visible || !conversationId || locked) {
       openedThread.current = null;
       setUnreadWindow(null);
       return;
@@ -331,7 +329,7 @@ export default function useServerConversations(enabled, friends, visible, socket
       } else setHistoryError(failure.message);
     });
     return () => { controller.abort(); clearTimeout(retry); };
-  }, [enabled, visible, activeId, conversationId, locked, token, myId, contentRevision]);
+  }, [visible, activeId, conversationId, locked, token, myId, contentRevision]);
 
   async function markRead(id, latest, headers) {
     if (!latest || latest <= (pendingReads.current[id] ?? 0)) return;
@@ -381,18 +379,18 @@ export default function useServerConversations(enabled, friends, visible, socket
 
   const groupId = activeRow?.type === 'group' ? conversationId : null;
   useEffect(() => {
-    if (!enabled || !groupId) return;
+    if (!groupId) return;
     const controller = new AbortController();
     loadMembers({ type: 'group', conversationId: groupId }, controller.signal);
     return () => controller.abort();
-  }, [enabled, groupId, revision]);
+  }, [groupId, revision]);
 
   useEffect(() => {
-    if (!enabled || !conversationId || groupId || locked) return;
+    if (!conversationId || groupId || locked) return;
     const controller = new AbortController();
     loadMembers({ id: activeId, type: 'direct', conversationId }, controller.signal);
     return () => controller.abort();
-  }, [enabled, activeId, conversationId, groupId, locked, connectionRevision]);
+  }, [activeId, conversationId, groupId, locked, connectionRevision]);
 
   async function searchHistory(query, signal, before) {
     if (!conversationId || locked || !query.trim()) return { items: [], nextBefore: null };
@@ -723,7 +721,7 @@ export default function useServerConversations(enabled, friends, visible, socket
   }
 
   return {
-    remote: true, people, active, history, historyFor, draft, loading, historyError, unreadMessageId, groupReadCursors,
+    people, active, history, historyFor, draft, loading, historyError, unreadMessageId, groupReadCursors,
     error, searchRevision: revision, clearError: () => setError(''),
     selectConversation, setDraft, updateConversation, loadMembers, createGroup, leaveGroup, updateGroupAvatar, openDirect, searchConversations, ensureConversation,
     sendMessage, forwardMessage, recallMessage, refresh, resyncSocket, invalidateHistoryCheckpoints,
@@ -735,6 +733,5 @@ export default function useServerConversations(enabled, friends, visible, socket
     reactToMessage: (id, reaction) => changeMessage(id, (entry) => ({ reaction: entry.reaction === reaction ? null : reaction })),
     pinMessage: (id) => changeMessage(id, (entry) => ({ pinnedAt: entry.pinnedAt ? null : Date.now() })),
     deleteMessage: deleteLocal, clearHistory, restoreHistory,
-    discardHistory: () => {}, recordCall: () => {},
   };
 }

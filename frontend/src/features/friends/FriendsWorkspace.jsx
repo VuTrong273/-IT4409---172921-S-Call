@@ -68,7 +68,7 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
   const serverKeyword = keyword.replace(/^@/, '');
   const normalizedQuery = normalizeName(keyword).replace(/^@/, '');
   const recentUsers = idleSearch ? recentIds.map(model.getUser).filter((user) => user && user.relationship !== 'blocked') : [];
-  const remoteView = model.remote && (isSearch ? serverKeyword.length >= 3 : canSort);
+  const remoteView = isSearch ? serverKeyword.length >= 3 : canSort;
   const serverResults = useLiveSearch(remoteView ? view : null, serverKeyword, (value, signal) => {
     if (isSearch) return model.searchUsers(value, signal);
     return isGroups ? searchGroups(value, signal, 'group') : model.searchFriends(value, signal);
@@ -88,9 +88,8 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
           && !value.toLocaleLowerCase('vi').includes(serverKeyword.toLocaleLowerCase('vi')))) catalog.set(user.id, user);
     }
   }
-  const matches = isSearch ? (idleSearch ? recentUsers : model.remote
-    ? serverResults.items.map((user) => model.getUser(user.id) ?? user).filter((user) => user.relationship !== 'blocked')
-    : model.searchUsers(keyword)) : (catalog ? [...catalog.values()] : matchedList).sort((a, b) => {
+  const matches = isSearch ? (idleSearch ? recentUsers
+    : serverResults.items.map((user) => model.getUser(user.id) ?? user).filter((user) => user.relationship !== 'blocked')) : (catalog ? [...catalog.values()] : matchedList).sort((a, b) => {
     const first = a.nickname || a.displayName || a.name;
     const second = b.nickname || b.displayName || b.name;
     return sortOrder === 'desc' ? second.localeCompare(first, workspaceLocale()) : first.localeCompare(second, workspaceLocale());
@@ -112,11 +111,11 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
   const recentRequest = useRef(loadUsers);
   useEffect(() => { recentRequest.current = loadUsers; }, [loadUsers]);
   useEffect(() => {
-    if (!idleSearch || !model.remote || !recentIds.length) return;
+    if (!idleSearch || !recentIds.length) return;
     const controller = new AbortController();
     recentRequest.current(recentIds, controller.signal);
     return () => controller.abort();
-  }, [idleSearch, model.remote, recentIds]);
+  }, [idleSearch, recentIds]);
 
   function changeView(next) {
     if (selectedView?.id !== next) setParams({ section: next });

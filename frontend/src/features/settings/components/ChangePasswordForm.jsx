@@ -6,7 +6,7 @@ import { isValidNewPassword } from '../../../lib/authValidation.js';
 
 const emptyValues = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
-export default function ChangePasswordForm({ demo, onCancel, onSuccess }) {
+export default function ChangePasswordForm({ onCancel, onSuccess }) {
   const { t } = useSettingsLanguage();
   const [values, setValues] = useState(emptyValues);
   const [notice, setNotice] = useState('');
@@ -14,7 +14,7 @@ export default function ChangePasswordForm({ demo, onCancel, onSuccess }) {
   const [busy, setBusy] = useState(false);
   const passwordValid = isValidNewPassword(values.newPassword);
   const passwordsMatch = values.confirmPassword === values.newPassword;
-  const canSubmit = Boolean(values.currentPassword && passwordValid && passwordsMatch && !busy && !demo);
+  const canSubmit = Boolean(values.currentPassword && passwordValid && passwordsMatch && !busy);
   function update(name, value) {
     setValues((current) => ({ ...current, [name]: value }));
     setNotice('');
