@@ -322,7 +322,8 @@ export async function listMessages(member, { before, after, limit }) {
   if (order === 'ASC') page.reverse();
   const items = await hydrateMessages(page);
   const oldest = items.at(-1)?.id ?? null;
-  return { items, hasMore, nextBefore: order === 'DESC' && hasMore ? oldest : null };
+  return { items, hasMore, nextBefore: order === 'DESC' && hasMore ? oldest : null,
+    lastReadMessageId: member.last_read_message_id ?? null };
 }
 
 export async function searchMessages(member, { q, before, limit }) {

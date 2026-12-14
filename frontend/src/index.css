@@ -1,8 +1,16 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Inter Variable";
+  src: url('/fonts/inter/InterVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /* ConnectFlow color tokens */
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
   --color-surface: #faf8ff;
   --color-surface-dim: #d2d9f4;
   --color-surface-bright: #faf8ff;
@@ -18,10 +26,10 @@
   --color-outline: #737686;
   --color-outline-variant: #c3c6d7;
   --color-surface-tint: #0053db;
-  --color-primary: #004ac6;
+  --color-primary: var(--scall-blue-hover);
   --color-on-primary: #ffffff;
-  --color-primary-container: #2563eb;
-  --color-on-primary-container: #eeefff;
+  --color-primary-container: var(--scall-blue-action);
+  --color-on-primary-container: #ffffff;
   --color-inverse-primary: #b4c5ff;
   --color-secondary: #516070;
   --color-on-secondary: #ffffff;
@@ -35,7 +43,7 @@
   --color-on-error: #ffffff;
   --color-error-container: #ffdad6;
   --color-on-error-container: #93000a;
-  --color-primary-fixed: #dbe1ff;
+  --color-primary-fixed: var(--scall-blue-soft);
   --color-primary-fixed-dim: #b4c5ff;
   --color-on-primary-fixed: #00174b;
   --color-on-primary-fixed-variant: #003ea8;
@@ -52,23 +60,43 @@
   --color-surface-variant: #dae2fd;
 }
 
+:root {
+  --scall-blue-logo: #648cf0;
+  --scall-blue-action: #3d63c7;
+  --scall-blue-hover: #3155b2;
+  --scall-blue-soft: #edf2ff;
+  --scall-blue-canvas: #f3f6fc;
+  --scall-blue-dark: #96b3ff;
+}
+
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--color-surface); color: var(--color-on-surface); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 :focus-visible { outline: 2px solid var(--color-primary-container); outline-offset: 3px; }
 button[type="submit"]:disabled { opacity: .45; cursor: not-allowed; }
 ::selection { background: var(--color-primary-fixed); color: var(--color-on-primary-fixed); }
 
+@media (max-width: 767px), (pointer: coarse) {
+  /* Keep editable text large enough to avoid focus zoom, including in feature dialogs. */
+  :is(
+    textarea, select, input:not([type]),
+    input:is([type="text"], [type="search"], [type="email"], [type="password"],
+      [type="number"], [type="tel"], [type="url"], [type="date"])
+  ) {
+    font-size: max(16px, var(--mobile-input-font-size, 1em)) !important;
+  }
+}
+
 .landing-page,
 .auth-login,
 .auth-register {
   --color-surface: #ffffff;
-  --color-surface-container-low: #f5f7fc;
-  --color-surface-container: #edf2fc;
+  --color-surface-container-low: var(--scall-blue-canvas);
+  --color-surface-container: var(--scall-blue-soft);
   --color-on-surface: #202735;
   --color-on-surface-variant: #505c70;
   --color-secondary: #68758a;
-  --color-primary: #4b73d5;
-  --color-primary-container: #648cf0;
-  --color-primary-fixed: #e7eeff;
+  --color-primary: var(--scall-blue-hover);
+  --color-primary-container: var(--scall-blue-action);
+  --color-primary-fixed: var(--scall-blue-soft);
   --color-outline-variant: #dce3ef;
 }

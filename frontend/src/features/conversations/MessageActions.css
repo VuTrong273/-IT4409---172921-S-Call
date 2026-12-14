@@ -1,6 +1,37 @@
 .chat-thread-content { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 .chat-thread-content, .chat-message-popover, .chat-message-action-dialog, .chat-composer-reply { font-size: var(--chat-message-size, 14px); }
 .chat-message-block { -webkit-touch-callout: none; }
+.chat-message.is-received { --message-avatar-size: 32px; position: relative; padding-inline-start: calc(var(--message-avatar-size) + 8px); }
+.chat-message-avatar { position: absolute; inset-block-start: 0; inset-inline-start: 0; display: grid; place-items: center; }
+.chat-message-avatar :is(.chat-avatar, .chat-avatar-image) { width: var(--message-avatar-size); height: var(--message-avatar-size); }
+.chat-message-avatar .chat-avatar-initials { font-size: 11px; }
+.chat-unread-divider { display: flex; flex-shrink: 0; align-items: center; gap: 10px; color: var(--chat-accent); font-size: 12px; }
+.chat-unread-divider::before, .chat-unread-divider::after { content: ''; flex: 1; height: 1px; background: var(--chat-border); }
+.chat-group-read { max-width: min(220px, 70vw); text-align: end; }
+.chat-group-read summary { display: block; cursor: pointer; }
+.chat-group-read summary:hover { color: var(--chat-accent); }
+.chat-group-read ul { display: grid; gap: 4px; max-height: 160px; margin: 5px 0 0; padding: 6px 8px; overflow-y: auto; border: 1px solid var(--chat-border); border-radius: 8px; background: var(--chat-card); list-style: none; }
+.chat-typing-status { flex-shrink: 0; }
+.chat-typing-visual { display: flex; align-items: center; gap: 8px; padding: 0 20px 8px; }
+.chat-typing-avatars { display: flex; flex-wrap: wrap; min-width: 0; row-gap: 4px; padding-inline-start: 8px; }
+.chat-typing-avatars > .chat-avatar { margin-inline-start: -8px; }
+.chat-typing-avatars > .chat-avatar + .chat-avatar { border-radius: 50%; box-shadow: 0 0 0 2px var(--chat-canvas); }
+.chat-typing-visual :is(.chat-avatar, .chat-avatar-image) { width: 32px; height: 32px; }
+.chat-typing-visual .chat-avatar-initials { font-size: 11px; }
+.chat-typing-bubble { display: inline-flex; min-height: 32px; flex-shrink: 0; align-items: center; gap: 4px; padding-inline: 12px; border-radius: 999px; background: var(--chat-soft); color: var(--chat-muted); }
+.chat-typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: chat-typing-dot 1.2s ease-in-out infinite; }
+.chat-typing-bubble i:nth-child(2) { animation-delay: 120ms; }
+.chat-typing-bubble i:nth-child(3) { animation-delay: 240ms; }
+@keyframes chat-typing-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: .55; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+@media (max-width: 767px) {
+  .chat-typing-visual { padding-inline: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-typing-bubble i { animation: none; }
+}
 .chat-message .chat-message-content { min-width: 0; max-width: min(100%, 740px); }
 .chat-message.is-mine .chat-message-content { align-items: flex-end; }
 .chat-message-line { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
@@ -93,9 +124,10 @@
 .chat-pinned-list .chat-pinned-message { min-height: 42px; padding-inline: 9px; }
 .chat-dialog.chat-message-action-dialog { max-height: 85dvh; }
 .chat-message-forward-preview { margin-block: 12px; padding: 10px; border-radius: 8px; background: var(--chat-soft); overflow-wrap: anywhere; white-space: pre-wrap; max-height: 100px; overflow: auto; }
-.chat-message-forward-preview img { display: block; max-height: 56px; max-width: 100%; margin-bottom: 4px; border-radius: 6px; object-fit: contain; }
+.chat-message-forward-preview img { display: block; max-height: 56px; max-width: 100%; border-radius: 6px; object-fit: contain; }
 .chat-forward-search { display: grid; gap: 4px; }
 .chat-forward-search input { min-width: 0; padding: 8px 10px; border: 1px solid var(--chat-border); border-radius: 8px; background: var(--chat-panel); }
+.chat-forward-search input:focus { border-color: var(--chat-highlight); outline: none; }
 .chat-forward-contacts { min-width: 0; max-height: 210px; margin-block: 12px; overflow: auto; }
 .chat-forward-contacts legend { margin-bottom: 4px; font-weight: 600; }
 .chat-forward-contacts label { display: flex; min-height: 44px; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }

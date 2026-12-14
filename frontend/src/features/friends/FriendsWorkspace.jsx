@@ -1,11 +1,15 @@
 import { translateWorkspace as t, workspaceLocale } from '../conversations/workspaceLanguage.js';
 import FriendsSearchBar from './components/FriendsSearchBar.jsx';
 import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+import { WORKSPACE_PATHS } from '../../app/workspaceRoutes.js';
 import FriendCard from './components/FriendCard.jsx';
 import FriendsRowMenu from './components/FriendsRowMenu.jsx';
 import FriendIcon from './components/FriendIcon.jsx';
 import ConversationNameDialog from '../conversations/components/ConversationNameDialog.jsx';
 import { Avatar } from '../conversations/components/ChatPrimitives.jsx';
+import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
+import useLiveSearch from '../../lib/useLiveSearch.js';
 import './FriendsWorkspace.css';
 
 const views = [
@@ -36,9 +40,10 @@ function normalizeName(value = '') {
   return value.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 }
 
-export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup, onGroupProfile, onMessage, onNotice, onProfile, onRename }) {
-  const [view, setView] = useState('all');
-  const [query, setQuery] = useState('');
+export default function FriendsWorkspace({ model, profileId, mobileAccount, groups, searchGroups, groupSearchRevision, query, onQueryChange: setQuery, onOpenGroup, onGroupProfile, onMessage, onNotice, onProfile, onRename }) {
+  const [params, setParams] = useSearchParams();
+  const selectedView = views.find((item) => item.id === params.get('section'));
+  const view = selectedView?.id ?? 'all';
   const [sortOrders, setSortOrders] = useState({ all: 'asc', groups: 'asc' });
   const recentKey = profileId ? `scall-friends-recent:${profileId}` : null;
   const [recentIds, setRecentIds] = useState(() => {
@@ -60,11 +65,32 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
   const collections = { all: model.friends, groups, incoming: model.incoming, outgoing: model.outgoing, blocked: model.blocked };
   const keyword = query.trim();
   const idleSearch = isSearch && !keyword;
+  const serverKeyword = keyword.replace(/^@/, '');
   const normalizedQuery = normalizeName(keyword).replace(/^@/, '');
   const recentUsers = idleSearch ? recentIds.map(model.getUser).filter((user) => user && user.relationship !== 'blocked') : [];
-  const matches = isSearch ? (idleSearch ? recentUsers : model.searchUsers(keyword)) : collections[view].filter((user) => (
-    normalizeName(`${user.nickname ?? ''} ${user.displayName ?? user.name} ${user.username ?? ''}`).includes(normalizedQuery)
-  )).sort((a, b) => {
+  const remoteView = model.remote && (isSearch ? serverKeyword.length >= 3 : canSort);
+  const serverResults = useLiveSearch(remoteView ? view : null, serverKeyword, (value, signal) => {
+    if (isSearch) return model.searchUsers(value, signal);
+    return isGroups ? searchGroups(value, signal, 'group') : model.searchFriends(value, signal);
+  }, isGroups ? groupSearchRevision : view === 'all' ? model.searchRevision : undefined);
+  const searchPending = serverResults.pending;
+  const localItems = collections[view] ?? [];
+  const catalog = remoteView && serverKeyword ? new Map(serverResults.items.map((item) => [item.id, item])) : null;
+  const matchedList = localItems.filter((user) =>
+    normalizeName(`${user.nickname ?? ''} ${user.displayName ?? user.name} ${user.username ?? ''}`).includes(normalizedQuery));
+  if (catalog) {
+    for (const user of matchedList) {
+      if (catalog.has(user.id)) continue;
+      const fields = [user.displayName ?? user.name, user.username];
+      // Nicknames are local, and the server's ILIKE search is accent-sensitive.
+      if ((user.nickname && normalizeName(user.nickname).includes(normalizedQuery))
+        || fields.some((value) => value && normalizeName(value).includes(normalizedQuery)
+          && !value.toLocaleLowerCase('vi').includes(serverKeyword.toLocaleLowerCase('vi')))) catalog.set(user.id, user);
+    }
+  }
+  const matches = isSearch ? (idleSearch ? recentUsers : model.remote
+    ? serverResults.items.map((user) => model.getUser(user.id) ?? user).filter((user) => user.relationship !== 'blocked')
+    : model.searchUsers(keyword)) : (catalog ? [...catalog.values()] : matchedList).sort((a, b) => {
     const first = a.nickname || a.displayName || a.name;
     const second = b.nickname || b.displayName || b.name;
     return sortOrder === 'desc' ? second.localeCompare(first, workspaceLocale()) : first.localeCompare(second, workspaceLocale());
@@ -79,12 +105,23 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
   const counts = Object.fromEntries(Object.entries(collections).map(([key, items]) => [key, items.length]));
 
   useEffect(() => {
-    if (view === 'search') searchRef.current?.focus();
+    if (view === 'search') searchRef.current?.focus({ preventScroll: true });
   }, [view]);
 
+  const { loadUsers } = model;
+  const recentRequest = useRef(loadUsers);
+  useEffect(() => { recentRequest.current = loadUsers; }, [loadUsers]);
+  useEffect(() => {
+    if (!idleSearch || !model.remote || !recentIds.length) return;
+    const controller = new AbortController();
+    recentRequest.current(recentIds, controller.signal);
+    return () => controller.abort();
+  }, [idleSearch, model.remote, recentIds]);
+
   function changeView(next) {
-    setView(next);
+    if (selectedView?.id !== next) setParams({ section: next });
     setQuery('');
+    if (next === 'incoming' || next === 'outgoing') model.refresh?.();
   }
 
   function rememberUser(user) {
@@ -94,20 +131,20 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
     try { if (recentKey) localStorage.setItem(recentKey, JSON.stringify(next)); } catch { /* Storage unavailable. */ }
   }
 
-  function send(user) {
-    model.sendRequest(user);
+  async function send(user) {
+    if (await model.sendRequest(user) === false) return;
     onNotice(t("Đã gửi lời mời kết bạn đến {#}.", user.displayName), 'userPlus');
   }
-  function accept(user) {
-    model.acceptRequest(user.id);
+  async function accept(user) {
+    if (await model.acceptRequest(user.id) === false) return;
     onNotice(t("Bạn và {#} đã là bạn bè.", user.displayName), 'check');
   }
-  function reject(user) {
-    model.rejectRequest(user.id);
+  async function reject(user) {
+    if (await model.rejectRequest(user.id) === false) return;
     onNotice(t("Đã từ chối lời mời từ {#}.", user.displayName), 'person');
   }
-  function cancel(user) {
-    model.cancelRequest(user.id);
+  async function cancel(user) {
+    if (await model.cancelRequest(user.id) === false) return;
     onNotice(t("Đã hủy lời mời gửi đến {#}.", user.displayName), 'recall');
   }
 
@@ -123,9 +160,9 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
     [emptyTitle, emptyDescription] = emptyStates[view];
   }
 
-  return <section className="friends-workspace" aria-label={t("Quản lý bạn bè")}>
-    <aside className="friends-navigation">
-      <header className="friends-navigation-heading"><h1>{t("Bạn bè")}</h1></header>
+  return <section className="friends-workspace compact-directory" data-section-open={Boolean(selectedView)} aria-label={t("Quản lý bạn bè")}>
+    <aside className="friends-navigation compact-index">
+      <header className="friends-navigation-heading"><h1>{t("Bạn bè")}</h1>{mobileAccount}</header>
       <div className="friends-navigation-body">
         <nav className="friends-tabs" aria-label={t("Các mục bạn bè")}>
           {views.map((item) => <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} className={`friends-tab ${view === item.id ? 'is-selected' : ''}`} onClick={() => changeView(item.id)}>
@@ -135,8 +172,11 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
         </nav>
       </div>
     </aside>
-    <main className="friends-main" aria-labelledby="friends-title">
-      <header className="friends-main-header"><h2 id="friends-title">{title}</h2></header>
+    <main className="friends-main compact-content" aria-labelledby="friends-title">
+      <header className="friends-main-header">
+        <Link to={WORKSPACE_PATHS.friends} replace className="workspace-back chat-icon-button" aria-label={t("Quay lại các mục bạn bè")} onClick={() => setQuery('')}><ActionIcon name="chevron" /></Link>
+        <h2 id="friends-title">{title}</h2>
+      </header>
       <div className="friends-main-scroll">
         <div className="friends-content">
           <div className="friends-list-toolbar">
@@ -156,7 +196,8 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
           </div>
           {idleSearch && <h3 className="friends-results-count">{t("Tìm kiếm gần đây")}</h3>}
           {idleSearch && matches.length === 0 && <p className="friends-recent-empty">{t("Chưa có tìm kiếm gần đây.")}</p>}
-          {!idleSearch && <p className="friends-results-count" role="status">{matches.length} {isSearch ? t("kết quả") : isGroups ? t("nhóm") : view === 'all' ? t("bạn bè") : view === 'blocked' ? t("tài khoản đã chặn") : t("lời mời")}{isSearch && <> {t("cho “{#}”", keyword)}</>}</p>}
+          {!idleSearch && <p className="friends-results-count" role="status">{searchPending || (model.loading && !isSearch && !isGroups) ? t("Đang tải…")
+            : <>{matches.length} {isSearch ? t("kết quả") : isGroups ? t("nhóm") : view === 'all' ? t("bạn bè") : view === 'blocked' ? t("tài khoản đã chặn") : t("lời mời")}{isSearch && <> {t("cho “{#}”", keyword)}</>}</>}</p>}
           {matches.length > 0 ? [...sections].map(([label, users]) => <section className="friends-user-section" key={label}>
             {label && <h3>{label}</h3>}
             <div className="friends-user-list">
@@ -165,7 +206,7 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
                   <Avatar contact={user} showPresence={false} />
                   <span className="friends-card-copy">
                     <strong>{user.nickname || user.name}</strong>
-                    <span className="friends-card-username">{(user.members?.length ?? 0) + 1}{t(" thành viên")}</span>
+                    <span className="friends-card-username">{user.memberCount ?? (user.members?.length ?? 0) + 1}{t(" thành viên")}</span>
                   </span>
                 </button>
                 <div className="friends-card-actions">
@@ -177,11 +218,12 @@ export default function FriendsWorkspace({ model, profileId, groups, onOpenGroup
                 onProfile={(person, confirmation) => { if (!confirmation) rememberUser(person); onProfile(person, confirmation); }} onRename={setRenaming}
                 onSend={send} onAccept={accept} onReject={reject} onCancel={cancel} onUnblock={() => model.unblockUser(user.id)} />)}
             </div>
-          </section>) : !idleSearch && <div className="friends-empty-state">
+          </section>) : !idleSearch && !searchPending && !serverResults?.error && !(model.loading && !isSearch && !isGroups) && <div className="friends-empty-state">
             <span className="friends-empty-icon"><FriendIcon name={isSearch ? 'search' : view === 'all' ? 'users' : view} /></span>
             <h3>{t(emptyTitle)}</h3><p>{t(emptyDescription)}</p>
             {view === 'all' && !query && <button type="button" className="friends-button friends-button-primary" onClick={() => changeView('search')}>{t("Tìm bạn")}</button>}
           </div>}
+          {serverResults.error && <p className="friends-recent-empty" role="alert">{serverResults.error}</p>}
         </div>
       </div>
     </main>

@@ -15,6 +15,8 @@ export default function NewConversationDialog({ people, existingMembers = [], in
   const [selected, setSelected] = useState(() => people.some((person) => person.id === initialMemberId) ? [initialMemberId] : []);
   const [avatar, setAvatar] = useState(null);
   const [avatarError, setAvatarError] = useState('');
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
   const existingIds = new Set(existingMembers.map((person) => person.id));
   const directory = new Map([...existingMembers, ...people].map((person) => [person.id, person]));
   const sortedPeople = [...directory.values()].sort((first, second) => first.name.localeCompare(second.name, workspaceLocale()));
@@ -36,11 +38,18 @@ export default function NewConversationDialog({ people, existingMembers = [], in
     if (!error) setAvatar({ file, url: URL.createObjectURL(file) });
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    if (!canSubmit) return;
-    if (adding) onAddMembers(members);
-    else onCreateGroup(name, members, avatar?.file);
+    if (!canSubmit || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (adding) await onAddMembers(members);
+      else await onCreateGroup(name, members, avatar?.file);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
   }
 
   return <ChatDialog title={adding ? t("Thêm thành viên") : t("Tạo nhóm trò chuyện")} onClose={onClose} initialFocus={initialFocus}>
@@ -79,7 +88,7 @@ export default function NewConversationDialog({ people, existingMembers = [], in
       </fieldset>
       <div className="chat-dialog-actions">
         <button type="button" className="chat-dialog-cancel" onClick={onClose}>{t("Hủy")}</button>
-        <button type="submit" className="chat-action-primary" disabled={!canSubmit}>{adding ? t("Thêm") : t("Tạo nhóm")}</button>
+        <button type="submit" className="chat-action-primary" disabled={busy || !canSubmit}>{adding ? t("Thêm") : t("Tạo nhóm")}</button>
       </div>
     </form>
   </ChatDialog>;

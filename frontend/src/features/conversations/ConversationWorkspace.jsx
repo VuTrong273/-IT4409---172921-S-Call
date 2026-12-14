@@ -2,6 +2,7 @@ import { translateWorkspace as t } from './workspaceLanguage.js';
 import { useLanguage } from '../../app/useLanguage.js';
 import { useLocation, useNavigate } from 'react-router';
 import { WORKSPACE_PATHS } from '../../app/workspaceRoutes.js';
+import useScrollIndicator from '../../components/useScrollIndicator.js';
 import FriendsWorkspace from '../friends/FriendsWorkspace.jsx';
 import useFriends from '../friends/hooks/useFriends.js';
 import SettingsWorkspace from '../settings/SettingsWorkspace.jsx';
@@ -13,12 +14,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { CallHistory, CallLauncher, CallPopup } from '../calls/CallWorkspace.jsx';
 import useCallWindow from '../calls/useCallWindow.js';
 import usePreviewCalls from '../calls/usePreviewCalls.js';
+import useServerCalls from '../calls/useServerCalls.js';
+import useCallTone from '../calls/useCallTone.js';
 import useConversations from './hooks/useConversations.js';
+import useWorkspaceSocket from './hooks/useWorkspaceSocket.js';
+import useConversationTyping from './hooks/useConversationTyping.js';
 import ChatSidebar from './components/ChatSidebar.jsx';
+import AccountMenu from './components/AccountMenu.jsx';
 import ConversationList from './components/ConversationList.jsx';
 import ChatHeader from './components/ChatHeader.jsx';
 import MessageList from './components/MessageList.jsx';
 import MessageComposer from './components/MessageComposer.jsx';
+import { AttachmentAccess } from './components/ChatAttachments.jsx';
 import MessageActionDialog from './components/MessageActionDialog.jsx';
 import ActionIcon from './components/ConversationActionIcon.jsx';
 import ConversationDetails from './components/ConversationDetails.jsx';
@@ -59,18 +66,38 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const ownProfileOpen = routeTab === 'profile';
   const profileBackground = location.state?.profileBackground;
   const tab = ownProfileOpen ? profileBackground || 'chat' : routeTab;
+  const backToFriends = routeTab === 'chat' && Boolean(location.state?.fromFriends);
   const friends = useFriends();
   const contacts = friends.friends.map((user) => ({ ...user, name: user.displayName }));
-  const chat = useConversations(contacts);
-  const calls = usePreviewCalls();
+  const socket = useRef(null);
+  const chat = useConversations(contacts, tab === 'chat', socket);
+  useWorkspaceSocket(chat.remote, (frame) => {
+    const { type, data } = frame;
+    serverCalls.receive(frame);
+    if (type === 'workspace.disconnected') chat.invalidateHistoryCheckpoints();
+    if (type === 'workspace.connected' || type.startsWith('friend.')) friends.refresh();
+    if (type === 'presence.updated') friends.receivePresence(data);
+    if (type === 'workspace.connected') chat.resyncSocket();
+    if (type === 'ack' || type === 'error') chat.receivePinResponse(frame);
+    if (type === 'workspace.connected' || (type.startsWith('conversation.') && type !== 'conversation.read')) chat.refresh();
+    if (type === 'conversation.read') chat.receiveRead(data);
+    if (type === 'typing.updated') typing.receiveTyping(data);
+    if (type === 'message.new') chat.receiveMessage(data);
+    if (type === 'message.recalled') { chat.receiveRecall(data); chat.refresh(); }
+  }, socket);
+  const serverCalls = useServerCalls(socket, chat);
+  const previewCalls = usePreviewCalls();
+  const calls = chat.remote ? serverCalls : previewCalls;
   const callWindow = useCallWindow(calls.current, calls);
   const currentCall = calls.current;
+  const enableCallAudio = useCallTone(currentCall, chat.remote, socket);
   const latestCall = calls.history[0];
   const recordedCall = useRef(null);
-  const scrollTimers = useRef(new Map());
+  const showScrollbar = useScrollIndicator();
   const sidebarNoticeTimers = useRef(new Map());
   const { profile, saveProfile } = useProfile();
   const [filter, setFilter] = useState('');
+  const [friendQuery, setFriendQuery] = useState('');
   const [archived, setArchived] = useState(() => Boolean(chat.active?.archived));
   const [mobileChat, setMobileChat] = useState(() => Boolean(chat.active));
   const { theme, setTheme, dark } = useAppearance();
@@ -91,8 +118,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const [newGroup, setNewGroup] = useState(null);
   const [image, setImage] = useState(null);
   const [viewedProfile, setViewedProfile] = useState(null);
-  const [pins, setPins] = useState({});
+  const viewedProfileId = viewedProfile?.id;
+  const [demoPins, setPins] = useState({});
   const [unlocked, setUnlocked] = useState({});
+  const pins = chat.remote ? Object.fromEntries(chat.people.filter((person) => person.isLocked).map((person) => [person.id, true])) : demoPins;
   const [pinAction, setPinAction] = useState(null);
   const [rowAction, setRowAction] = useState(null);
   const [replyToId, setReplyToId] = useState(null);
@@ -102,7 +131,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const profileIsBlocked = profileRelationship === 'blocked';
   const mutualGroups = viewedProfile ? chat.people.filter((person) => person.type === 'group'
     && person.members?.some((member) => member.id === viewedProfile.id)) : [];
-  const profileChatLocked = viewedProfile && pins[viewedProfile.id] && !unlocked[viewedProfile.id];
+  const isUnlocked = (id) => chat.remote ? chat.hasUnlock(id) : unlocked[id];
+  const profileChatLocked = viewedProfile && pins[viewedProfile.id] && !isUnlocked(viewedProfile.id);
   const activeRelationship = friends.getUser(chat.active?.id)?.relationship;
   const activeContactBlocked = activeRelationship === 'blocked';
   const canSendInGroup = canUseGroupPermission(chat.active, profile?.id, 'sendMessages');
@@ -111,9 +141,59 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const showFriendPrompt = chat.active && chat.active.type !== 'group' && !activeContactBlocked && !activeCanCall;
   const requestSent = activeRelationship === 'request_sent';
   const requestReceived = activeRelationship === 'request_received';
-  const isLocked = !!pins[chat.active?.id] && !unlocked[chat.active?.id];
+  const isLocked = !!pins[chat.active?.id] && !isUnlocked(chat.active?.id);
+  const typing = useConversationTyping(socket, chat.remote && tab === 'chat' && !isLocked && !activeContactBlocked
+    ? chat.active?.conversationId : undefined, profile?.id);
+  const typingContacts = typing.typingUsers.map((id) => chat.active?.type === 'group'
+    ? chat.active.members?.find((member) => member.id === id) || friends.getUser(id) || { id }
+    : chat.active);
+  const [typingContact] = typingContacts;
+  const typingName = typingContact?.nickname || typingContact?.name || typingContact?.displayName;
+  const typingLabel = typing.typingUsers.length > 1
+    ? t("{#} người đang soạn tin…", typing.typingUsers.length)
+    : typingContact && (typingName ? t("{#} đang soạn tin…", typingName) : t("Đang soạn tin…"));
   const viewedGroup = chat.people.find((person) => person.id === groupProfileId && person.type === 'group');
-  const viewedGroupLocked = viewedGroup && pins[viewedGroup.id] && !unlocked[viewedGroup.id];
+  useEffect(() => {
+    if (calls.error) {
+      showWorkspaceNotice(calls.error, 'callOutgoing');
+      calls.clearError();
+    }
+    if (chat.error) {
+      showWorkspaceNotice(chat.error, 'info');
+      chat.clearError();
+    }
+    if (friends.error) {
+      showWorkspaceNotice(friends.error, 'info');
+      friends.clearError();
+    }
+  }, [calls.error, chat.error, friends.error]);
+  useEffect(() => {
+    if (!chat.remote || !chat.active?.id) return;
+    setMobileChat(true);
+    setArchived(Boolean(chat.active.archived && !chat.active.pinned));
+  }, [chat.remote, chat.active?.id]);
+  const activeChatId = chat.active?.id;
+  useEffect(() => {
+    if (tab !== 'chat' || !activeChatId) return;
+    const narrowWindow = window.matchMedia('(max-width: 1023px)');
+    const openActiveChat = (event) => { if (event.matches) setMobileChat(true); };
+    narrowWindow.addEventListener('change', openActiveChat);
+    return () => narrowWindow.removeEventListener('change', openActiveChat);
+  }, [tab, activeChatId]);
+  useEffect(() => {
+    if (!viewedProfileId || !friends.remote) return;
+    const controller = new AbortController();
+    friends.loadProfile(viewedProfileId, controller.signal).then((user) => {
+      if (user && !controller.signal.aborted) {
+        setViewedProfile((current) => current?.id === user.id ? { ...current, ...user } : current);
+      }
+    });
+    return () => controller.abort();
+  }, [viewedProfileId, friends.remote]);
+  useEffect(() => {
+    if (tab === 'friends') friends.refresh?.();
+  }, [tab]);
+  const viewedGroupLocked = viewedGroup && pins[viewedGroup.id] && !isUnlocked(viewedGroup.id);
   const canShowPanel = tab === 'chat' && Boolean(chat.active) && !isLocked;
   const detailsOpen = canShowPanel && !searchOpen && detailsRequested;
   const pinnedMessages = chat.history.filter((message) => message.pinnedAt && !message.recalled)
@@ -123,10 +203,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const replySource = chat.history.find((message) => message.id === replyToId && !message.recalled);
   const dialogConversationId = messageDialog?.conversationId;
   const dialogSharedLink = messageDialog?.sharedLink;
-  const dialogMessage = dialogConversationId && (!pins[dialogConversationId] || unlocked[dialogConversationId])
+  const dialogMessage = dialogConversationId && (!pins[dialogConversationId] || isUnlocked(dialogConversationId))
     ? chat.historyFor(dialogConversationId).find((message) => message.id === messageDialog.id && !message.recalled) : undefined;
   const imageConversation = chat.people.find((person) => person.id === image?.conversationId);
-  const imageGallery = imageConversation && (!pins[imageConversation.id] || unlocked[imageConversation.id])
+  const imageGallery = imageConversation && (!pins[imageConversation.id] || isUnlocked(imageConversation.id))
     ? chat.historyFor(imageConversation.id).filter((message) => message.kind === 'image' && message.url && !message.recalled) : [];
   const viewedImage = image?.preview ?? imageGallery.find((message) => message.id === image?.id);
 
@@ -141,14 +221,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }, [latestCall, chat.recordCall]);
 
   useEffect(() => {
-    const timers = scrollTimers.current;
     const pendingNotices = sidebarNoticeTimers.current;
     return () => {
-      for (const [element, timer] of timers) {
-        clearTimeout(timer);
-        element.classList.remove('is-scrolling');
-      }
-      timers.clear();
       for (const { timer } of pendingNotices.values()) clearTimeout(timer);
       pendingNotices.clear();
     };
@@ -173,11 +247,12 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setMessageDialog(null);
   }, [tab]);
 
-  function selectConversation(person, messageId) {
+  async function selectConversation(person, messageId) {
     calls.dismiss();
-    chat.selectConversation(person);
+    if (await chat.selectConversation(person) === false) return;
     setMobileChat(true);
-    if (tab !== 'chat') navigate(WORKSPACE_PATHS.chat);
+    if (tab !== 'chat') navigate(WORKSPACE_PATHS.chat, { state: tab === 'friends' ? { fromFriends: true } : undefined });
+    else if (backToFriends) navigate(WORKSPACE_PATHS.chat, { replace: true });
     const visibleInPinnedSection = tab === 'chat' && person.archived && person.pinned;
     if (!visibleInPinnedSection) setArchived(Boolean(person.archived));
     setSearchOpen(false);
@@ -192,8 +267,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setReplyToId(null);
     setMessageDialog(null);
   }
-  function leaveActiveGroup() {
-    chat.leaveGroup();
+  async function leaveActiveGroup() {
+    if (await chat.leaveGroup() === false) return;
     setDetailsRequested(false);
     setMobileChat(false);
     setReplyToId(null);
@@ -202,6 +277,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }
   function changeTab() {
     setFilter('');
+    setFriendQuery('');
     setMobileChat(false);
   }
   function openOwnProfile() {
@@ -221,9 +297,14 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setDetailsRequested(true);
   }
 
-  function openProfile(person, initialConfirmation) {
+  async function openProfile(person, initialConfirmation) {
     if (person.type === 'group') {
+      if (chat.ensureConversation && !chat.people.some((item) => item.id === person.id)) {
+        try { await chat.ensureConversation(person); }
+        catch (failure) { showWorkspaceNotice(failure.message, 'info'); return; }
+      }
       setGroupProfileId(person.id);
+      chat.loadMembers?.(person);
       return;
     }
     const contact = friends.getUser(person.id);
@@ -239,7 +320,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       renameFriend(chat.active, change.nickname);
       return;
     }
-    chat.updateConversation(change);
+    return chat.updateConversation(change);
   }
 
   function messageContact(person) {
@@ -255,6 +336,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       showWorkspaceNotice(t("Bạn đang có một cuộc gọi."), 'callOutgoing');
       return;
     }
+    if (chat.remote) enableCallAudio();
     callWindow.open(type);
     calls.start(person, type);
   }
@@ -266,8 +348,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     calls.finish(result);
     calls.dismiss();
   }
-  function sendMessage(files) {
-    if (activeContactBlocked || !chat.sendMessage(files, replySource?.id)) return false;
+  async function sendMessage(files) {
+    if (activeContactBlocked || !await chat.sendMessage(files, replySource?.id)) return false;
     setReplyToId(null);
     setArchived(false);
     return true;
@@ -320,28 +402,47 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     }
   }
 
-  function confirmForward(person) {
+  async function confirmForward(person) {
     if (!dialogMessage) return;
     const recipient = contacts.find((contact) => contact.id === person?.id);
-    if (!recipient || !chat.forwardMessage(dialogMessage.id, recipient, dialogConversationId, dialogSharedLink)) return;
+    if (!recipient || !await chat.forwardMessage(dialogMessage.id, recipient, dialogConversationId, dialogSharedLink)) return;
     if (recipient.id === chat.active?.id) setArchived(false);
     setMessageDialog(null);
   }
   function requestPin(action, id = chat.active.id) {
-    if (action === 'lock') { setUnlocked((current) => ({ ...current, [id]: false })); closeSearch(); setJumpTarget(null); setDetailsRequested(false); }
+    if (action === 'lock') {
+      if (chat.remote) chat.lock(id);
+      else setUnlocked((current) => ({ ...current, [id]: false }));
+      closeSearch(); setJumpTarget(null); setDetailsRequested(false);
+    }
     else setPinAction({ action, id });
   }
-  function submitPin(pin) {
+  function closeMobileChat() {
+    const id = chat.active?.id;
+    if (id && pins[id] && isUnlocked(id)) requestPin('lock', id);
+    setMobileChat(false);
+    if (backToFriends) navigate(-1);
+  }
+  async function submitPin(credentials) {
     if (!pinAction) return '';
-    const { id, action } = pinAction;
+    const { id } = pinAction;
+    const { pin, currentPin, password } = credentials;
+    const action = password !== undefined ? 'disable' : pinAction.action;
+    if (chat.remote) {
+      try { await chat.submitPin(action, id, credentials); }
+      catch (failure) { return failure.message; }
+      setPinAction(null);
+      if (id === chat.active?.id) { closeSearch(); setJumpTarget(null); setDetailsRequested(false); }
+      return '';
+    }
     const entry = pins[id];
     if (action !== 'set' && entry?.blockedUntil > Date.now()) return t("Đã nhập sai 5 lần. Vui lòng thử lại sau 5 phút.");
-    if (action !== 'set' && pin !== entry?.code) {
+    if (action !== 'set' && (action === 'change' ? currentPin : pin) !== entry?.code) {
       const attempts = (entry?.blockedUntil && entry.blockedUntil <= Date.now() ? 0 : entry?.attempts || 0) + 1;
       setPins((current) => ({ ...current, [id]: { ...entry, attempts, blockedUntil: attempts >= 5 ? Date.now() + 300000 : 0 } }));
       return attempts >= 5 ? t("Đã nhập sai 5 lần. Vui lòng thử lại sau 5 phút.") : t("Mã PIN chưa chính xác.");
     }
-    if (action === 'set') {
+    if (action === 'set' || action === 'change') {
       setPins((current) => ({ ...current, [id]: { code: pin, attempts: 0 } }));
       setUnlocked((current) => ({ ...current, [id]: false }));
     } else if (action === 'disable') setPins((current) => { const next = { ...current }; delete next[id]; return next; });
@@ -384,9 +485,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setJumpTarget({ id });
   }
 
-  function selectSearchResult(id) {
+  async function selectSearchResult(message) {
+    await chat.revealMessage?.(message);
     if (window.matchMedia('(max-width: 1100px)').matches) closeSearch();
-    jumpToMessage(id);
+    jumpToMessage(message.id);
   }
 
   function jumpToPinnedMessage(id) {
@@ -424,7 +526,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     const previous = sidebarNoticeTimers.current.get(id);
     clearTimeout(previous?.timer);
     const historyToRestore = previous?.snapshot
-      ? { ...snapshot, history: [...previous.snapshot.history, ...snapshot.history] }
+      ? { ...snapshot, history: [...previous.snapshot.history, ...snapshot.history],
+        previousHiddenThrough: previous.snapshot.previousHiddenThrough ?? snapshot.previousHiddenThrough }
       : snapshot;
     const duration = snapshot ? 8000 : workspaceFeedback ? 4500 : 3500;
     const expiresAt = Date.now() + duration;
@@ -443,22 +546,16 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     showSidebarNotice(t("Đã xóa lịch sử trò chuyện."), 'trash', { snapshot });
   }
 
-  function showScrollbar(event) {
-    const element = event.target;
-    if (!(element instanceof HTMLElement)) return;
-    const timers = scrollTimers.current;
-    clearTimeout(timers.get(element));
-    element.classList.add('is-scrolling');
-    timers.set(element, setTimeout(() => {
-      element.classList.remove('is-scrolling');
-      timers.delete(element);
-    }, 550));
-  }
-
   const profileNotices = ownProfileOpen ? sidebarNotices.filter((item) => item.inProfile) : [];
   const workspaceNotices = sidebarNotices.filter((item) => (tab === 'chat' || item.workspaceFeedback) && !(ownProfileOpen && item.inProfile));
 
-  return <div lang={language} className={`chat-workspace chat-font-${preferences.fontSize} ${dark ? 'chat-dark' : ''} ${tab === 'chat' && mobileChat ? 'chat-mobile-open' : ''} ${tab === 'calls' ? 'call-history-view' : ''} ${tab === 'friends' ? 'friends-active' : ''} ${tab === 'settings' ? 'settings-active' : ''}`} onScrollCapture={showScrollbar} onKeyDown={(event) => {
+  const attachmentAccess = chat.remote ? {
+    getUrl: chat.getAttachmentUrl,
+    onDownloadError: (failure) => showWorkspaceNotice(failure.message || t("Không tải được tệp."), 'info'),
+  } : null;
+  const toggleTheme = () => setTheme(dark ? 'light' : 'dark');
+  const mobileAccount = <AccountMenu mobile profile={profile} dark={dark} onToggleTheme={toggleTheme} onOpenProfile={openOwnProfile} />;
+  return <AttachmentAccess.Provider value={attachmentAccess}><div lang={language} className={`chat-workspace user-workspace chat-font-${preferences.fontSize} ${dark ? 'chat-dark' : ''} ${tab === 'chat' && (mobileChat || (backToFriends && activeChatId)) ? 'chat-mobile-open' : ''} ${tab === 'calls' ? 'call-history-view' : ''} ${tab === 'friends' ? 'friends-active' : ''} ${tab === 'settings' ? 'settings-active' : ''}`} onScrollCapture={showScrollbar} onKeyDown={(event) => {
     if (event.key === 'Escape') {
       if (showPinList) {
         setShowPinList(false);
@@ -472,15 +569,23 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }}>
     <ChatSidebar tab={tab} dark={dark} profile={profile} onOpenProfile={openOwnProfile}
       unreadMessages={chat.people.reduce((total, person) => total + (person.unread ?? 0), 0)}
-      pendingFriendRequests={friends.incoming.length} onTabChange={changeTab} onToggleTheme={() => setTheme(dark ? 'light' : 'dark')} />
-    {tab === 'settings' ? <SettingsWorkspace profile={profile} blockedUsers={friends.blocked} onUnblock={friends.unblockUser}
+      pendingFriendRequests={friends.incoming.length} onTabChange={changeTab} onToggleTheme={toggleTheme} />
+    {tab === 'settings' ? <SettingsWorkspace profile={profile} mobileAccount={mobileAccount} blockedUsers={friends.blocked} onUnblock={friends.unblockUser}
       theme={theme} onThemeChange={setTheme} preferences={preferences} onPreferenceChange={updatePreference} />
-    : tab === 'friends' ? <FriendsWorkspace profileId={profile?.id} model={friends} groups={chat.people.filter((person) => person.type === 'group')} onOpenGroup={selectConversation} onGroupProfile={openProfile} onNotice={showWorkspaceNotice} onMessage={messageContact} onProfile={openProfile} onRename={renameFriend} /> : <>
-    {tab === 'calls' ? <CallHistory history={calls.history} onRetry={(call) => startCall(call.person, call.type)} /> : <ConversationList profileId={profile?.id} historyFor={(id) => pins[id] && !unlocked[id] ? [] : chat.historyFor(id)} people={chat.people.map((person) => pins[person.id] ? { ...person, preview: t("Cuộc trò chuyện đã khóa") } : person)} activeId={chat.active?.id} tab={tab} filter={filter} archived={archived} contacts={contacts} pins={pins} onSelect={selectConversation} onAction={handleRowAction} onMute={muteConversation} onNewGroup={() => setNewGroup({})} onFilterChange={setFilter} onToggleArchive={() => setArchived((current) => !current)} />}
+    : tab === 'friends' ? <FriendsWorkspace profileId={profile?.id} mobileAccount={mobileAccount} model={friends} groups={chat.people.filter((person) => person.type === 'group')}
+      query={friendQuery} onQueryChange={setFriendQuery} searchGroups={chat.searchConversations} groupSearchRevision={chat.searchRevision} onOpenGroup={selectConversation} onGroupProfile={openProfile}
+      onNotice={showWorkspaceNotice} onMessage={messageContact} onProfile={openProfile} onRename={renameFriend} /> : <>
+    {tab === 'calls' ? <CallHistory history={calls.history} mobileAccount={mobileAccount} onRetry={(call) => startCall(call.person, call.type)} /> : <ConversationList
+      profileId={profile?.id} mobileAccount={mobileAccount} historyFor={(id) => pins[id] && !isUnlocked(id) ? [] : chat.historyFor(id)}
+      people={chat.people.map((person) => pins[person.id] ? { ...person, preview: t("Cuộc trò chuyện đã khóa") } : person)}
+      activeId={chat.active?.id} tab={tab} filter={filter} archived={archived} contacts={contacts} pins={pins} onSelect={selectConversation}
+      onAction={handleRowAction} onMute={muteConversation} onNewGroup={() => setNewGroup({})} onFilterChange={setFilter}
+      onToggleArchive={() => setArchived((current) => !current)} searchContacts={friends.searchFriends} searchConversations={chat.searchConversations}
+      searchRevisions={{ contacts: friends.searchRevision, conversations: chat.searchRevision }} />}
     <main className={`chat-main ${detailsOpen || (canShowPanel && searchOpen) ? 'chat-main-with-panel' : ''}`} aria-label={chat.active ? t("Cuộc trò chuyện với {#}", chat.active.name) : t("Tin nhắn")}>
       {tab === 'calls' ? <CallLauncher contacts={contacts} onCall={startCall} />
       : chat.active ? <>
-      <ChatHeader key={`header-${chat.active.id}`} active={chat.active} detailsOpen={detailsOpen} searchOpen={searchOpen} onBack={() => setMobileChat(false)} onToggleDetails={() => { closeSearch(); setDetailsRequested(!detailsOpen); }} onToggleSearch={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} onCall={activeCanCall ? (type) => startCall(chat.active, type) : undefined} onProfile={canShowPanel ? () => openProfile(chat.active) : undefined} />
+      <ChatHeader key={`header-${chat.active.id}`} active={chat.active} detailsOpen={detailsOpen} searchOpen={searchOpen} onBack={closeMobileChat} backToFriends={backToFriends} onToggleDetails={() => { closeSearch(); setDetailsRequested(!detailsOpen); }} onToggleSearch={() => { if (searchOpen) closeSearch(); else setSearchOpen(true); }} onCall={activeCanCall ? (type) => startCall(chat.active, type) : undefined} onProfile={canShowPanel ? () => openProfile(chat.active) : undefined} />
       <div className="chat-body">
         {isLocked ? <div className="chat-locked"><span aria-hidden="true">▣</span><h2>{t("Cuộc trò chuyện đã khóa")}</h2><p>{t("Nhập mã PIN để xem tin nhắn.")}</p><button type="button" className="chat-action-primary" onClick={() => requestPin('unlock')}>{t("Mở khóa")}</button></div> : <div className="chat-thread-content">
           {showFriendPrompt && <div className="chat-pinned-area">
@@ -529,6 +634,9 @@ export default function ConversationWorkspace({ tab: routeTab }) {
             </ul>}
           </div>}
           <MessageList active={chat.active} history={chat.history} searchOpen={searchOpen} jumpTarget={jumpTarget} onAction={handleMessageAction}
+            unreadMessageId={chat.unreadMessageId} groupReadCursors={chat.groupReadCursors}
+            typingLabel={typingLabel} typingContacts={typingContacts}
+            loadOlder={chat.canLoadOlder ? chat.loadOlder : undefined} historyError={chat.historyError}
             onJump={jumpToMessage} onImage={openImage} onProfile={canShowPanel ? openProfile : undefined} canReply={!activeContactBlocked && canSendInGroup} canPin={canPinMessages}
             onCallAgain={activeCanCall ? (type) => startCall(chat.active, type) : undefined} />
         </div>}
@@ -538,9 +646,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
         ? <div className="chat-composer-wrap chat-blocked-composer"><p>{t("Bạn đã chặn tin nhắn và cuộc gọi của người này.")}</p><button type="button" onClick={() => openProfile(chat.active)}>{t("Xem tài khoản")}</button></div>
         : !canSendInGroup ? <div className="chat-composer-wrap chat-blocked-composer"><p>{t("Chỉ trưởng nhóm được gửi tin nhắn.")}</p></div>
         : <MessageComposer key={`composer-${chat.active.id}`} draft={chat.draft} onDraftChange={chat.setDraft} onSend={sendMessage} onImage={openImage}
+          onTypingChange={typing.updateTyping} onStopTyping={typing.stopTyping}
           reply={replySource ? { id: replySource.id, sender: messageSender(replySource, chat.active), text: messageExcerpt(replySource) } : undefined} onCancelReply={() => setReplyToId(null)} />)}
       {detailsOpen && <ConversationDetails groupPanelRequest={groupPanelRequest} setGroupPanelRequest={setGroupPanelRequest} profile={profile} getRelationship={(id) => friends.getUser(id)?.relationship} onConnect={connectWith} key={chat.active.id} active={chat.active} history={chat.history} contacts={contacts} hasPin={!!pins[chat.active.id]} onClose={() => setDetailsRequested(false)} onUpdate={updateActiveConversation} onNotice={showWorkspaceNotice} onToggleArchive={() => handleRowAction('archive', chat.active)} onToggleMute={toggleDetailsMute} onNewGroup={() => setNewGroup({ memberId: chat.active.type === 'group' ? undefined : chat.active.id })} onClearHistory={clearHistory} onLeaveGroup={leaveActiveGroup} onPin={requestPin} onImage={openImage} onMediaAction={handleSharedMediaAction} onProfile={openProfile} onOwnProfile={openOwnProfile} />}
-      {canShowPanel && searchOpen && <ConversationSearch key={chat.active.id} active={chat.active} history={chat.history} profile={profile} query={messageSearch} onQuery={setMessageSearch} onClose={closeSearch} onSelect={selectSearchResult} />}
+      {canShowPanel && searchOpen && <ConversationSearch key={chat.active.id} active={chat.active} history={chat.history} profile={profile} query={messageSearch} onQuery={setMessageSearch} onClose={closeSearch} onSelect={selectSearchResult} searchHistory={chat.searchHistory} />}
       </> : <div className="chat-conversation-start"><h2>{t("Chọn một cuộc trò chuyện")}</h2><p>{t("Chọn một người bạn để bắt đầu nhắn tin.")}</p></div>}
     </main>
     </>}
@@ -573,19 +682,21 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       onConnect={() => connectWith(viewedProfile)}
       onDeclineRequest={profileRelationship === 'request_received' ? () => friends.rejectRequest(viewedProfile.id) : undefined}
       onCancelRequest={profileRelationship === 'request_sent' ? () => friends.cancelRequest(viewedProfile.id) : undefined}
-      onToggleBlock={() => {
-        if (profileIsBlocked) friends.unblockUser(viewedProfile.id);
-        else friends.blockUser(viewedProfile);
+      onToggleBlock={async () => {
+        if (await (profileIsBlocked ? friends.unblockUser(viewedProfile.id) : friends.blockUser(viewedProfile)) === false) return;
         setViewedProfile(null);
       }}
-      onRemove={profileIsFriend ? () => {
-        friends.removeFriend(viewedProfile.id);
+      onRemove={profileIsFriend ? async () => {
+        if (await friends.removeFriend(viewedProfile.id) === false) return;
         setViewedProfile(null);
       } : undefined} />}
-    <CallPopup call={currentCall} container={callWindow.container} dark={dark} profile={profile} onAccept={calls.accept} onFinish={finishCall}
+    <CallPopup call={currentCall} live={chat.remote} container={callWindow.container} dark={dark} profile={profile} onAccept={() => {
+      if (chat.remote) callWindow.open(currentCall.type);
+      calls.accept();
+    }} onFinish={finishCall}
       onToggle={calls.toggle} onBack={calls.dismiss} onRetry={() => startCall(currentCall.person, currentCall.type)} />
     <WorkspaceNotices items={workspaceNotices} onUndo={(id) => dismissSidebarNotice(id, true)} />
-    {newGroup && <NewConversationDialog people={contacts} initialMemberId={newGroup.memberId} onClose={() => setNewGroup(null)} onCreateGroup={(name, members, avatar) => { const group = chat.createGroup(name, members, avatar); if (group) { setNewGroup(null); setMobileChat(true); navigate(WORKSPACE_PATHS.chat); setArchived(false); setDetailsRequested(false); closeSearch(); setJumpTarget(null); } }} />}
+    {newGroup && <NewConversationDialog people={contacts} initialMemberId={newGroup.memberId} onClose={() => setNewGroup(null)} onCreateGroup={async (name, members, avatar) => { const group = await chat.createGroup(name, members, avatar); if (group) { setNewGroup(null); setMobileChat(true); navigate(WORKSPACE_PATHS.chat); setArchived(false); setDetailsRequested(false); closeSearch(); setJumpTarget(null); } }} />}
     {viewedImage && <ImageViewer image={viewedImage} conversation={imageConversation} gallery={imageGallery} profile={profile}
       onSelect={(message) => openImage(message, imageConversation.id)} onClose={() => setImage(null)}
       onShare={viewedImage.id ? () => {
@@ -605,12 +716,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
         else setImage(null);
         deleteMessageForMe(viewedImage.id, imageConversation.id);
       } : undefined} />}
-    {pinAction && <ConversationPin key={pinAction.id + pinAction.action} action={pinAction.action} onClose={() => setPinAction(null)} onSubmit={submitPin} />}
+    {pinAction && <ConversationPin key={pinAction.id + pinAction.action} action={pinAction.action} allowPassword={chat.remote}
+      onClose={() => setPinAction(null)} onSubmit={submitPin} />}
     {rowAction && <MuteConversationDialog
       onClose={() => setRowAction(null)}
       onMute={(until) => {
         muteConversation(rowAction.person, until);
         setRowAction(null);
       }} />}
-  </div>;
+  </div></AttachmentAccess.Provider>;
 }

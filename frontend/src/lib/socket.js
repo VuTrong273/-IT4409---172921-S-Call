@@ -10,14 +10,42 @@ export async function openSocket(onEvent) {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws?ticket=${encodeURIComponent(ticket)}`);
 
-  ws.onmessage = (e) => onEvent(JSON.parse(e.data));
+  let clockOffset = 0;
+  let pendingPing;
+  let pongTimeout;
+  function ping() {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const sentAt = Date.now();
+    pendingPing = { sentAt, requestId: String(sentAt) };
+    ws.send(JSON.stringify({ type: 'ping', requestId: pendingPing.requestId }));
+    clearTimeout(pongTimeout);
+    pongTimeout = setTimeout(() => ws.close(), 10000);
+  }
+  ws.onmessage = (e) => {
+    const frame = JSON.parse(e.data);
+    const serverTime = Date.parse(frame.data?.serverTime);
+    if (Number.isFinite(serverTime)) {
+      if (frame.type === 'connection.ready') {
+        clockOffset = serverTime - Date.now();
+        ping();
+      } else if (frame.type === 'pong' && pendingPing && frame.requestId === pendingPing.requestId) {
+        clearTimeout(pongTimeout);
+        clockOffset = serverTime - (pendingPing.sentAt + Date.now()) / 2;
+        pendingPing = undefined;
+      }
+    }
+    onEvent(frame);
+  };
   // Heartbeat: gửi ping mỗi 25 giây
-  const heartbeat = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'ping' })), 25_000);
-  ws.onclose = () => clearInterval(heartbeat);
+  const heartbeat = setInterval(ping, 25_000);
+  ws.onclose = () => {
+    clearInterval(heartbeat);
+    clearTimeout(pongTimeout);
+  };
 
   const send = (type, data, requestId = crypto.randomUUID()) => {
     ws.send(JSON.stringify({ type, requestId, data }));
     return requestId;
   };
-  return { ws, send };
+  return { ws, send, serverNow: () => Date.now() + clockOffset };
 }

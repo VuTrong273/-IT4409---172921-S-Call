@@ -112,7 +112,8 @@ info:
       `call.answer` (áp dụng *perfect negotiation*; callee là *polite peer*). Cuộc gọi `voice` có thể nâng
       cấp lên video theo cách này.
     * Hết **30 giây** đổ chuông không ai nghe → `call.ended` với `status = missed`, `endReason = timeout`.
-      Callee không online ở thời điểm gọi → server kết thúc ngay với `missed`.
+      Callee ngoại tuyến ở thời điểm gọi → server trả `phase=waiting`. Nếu callee kết nối trong thời gian chờ,
+      server gửi `call.ringing` cho caller và `call.incoming` cho callee. Hết thời gian chờ thì ghi `missed / disconnected`.
       Callee đang bận cuộc gọi khác → `status = rejected`, `endReason = busy`.
     * Mất kết nối WebSocket khi đang `ongoing`: server giữ cuộc gọi **10 giây** chờ kết nối lại; quá hạn →
       `call.ended` (`endReason = disconnected`).
@@ -234,6 +235,7 @@ channels:
       callMediaState: { $ref: '#/components/messages/CallMediaState' }
       # --- cuộc gọi: server -> client
       callIncoming: { $ref: '#/components/messages/CallIncoming' }
+      callRinging: { $ref: '#/components/messages/CallRinging' }
       callAccepted: { $ref: '#/components/messages/CallAccepted' }
       callHandledElsewhere: { $ref: '#/components/messages/CallHandledElsewhere' }
       callEnded: { $ref: '#/components/messages/CallEnded' }
@@ -598,6 +600,13 @@ operations:
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/callAccepted'
+  onCallRinging:
+    action: send
+    title: Người nhận đã kết nối và bắt đầu đổ chuông
+    description: Gửi cho caller nếu cuộc gọi trước đó chờ người nhận ngoại tuyến.
+    channel: { $ref: '#/channels/realtime' }
+    messages:
+      - $ref: '#/channels/realtime/messages/callRinging'
   onCallHandledElsewhere:
     action: send
     title: Cuộc gọi đã được xử lý ở tab/thiết bị khác
@@ -696,7 +705,10 @@ components:
             type: object
             description: |
               Tùy sự kiện gốc: `message.send` → `{ message }` · `message.recall` → `{ message }` ·
-              `call.invite` → `{ callId, call }` · `call.accept` → `{ callId }` · các sự kiện khác → `{}`.
+              `call.invite` → `{ callId, call, phase?, ringAudioAt? }` · `call.accept` → `{ callId }` · các sự kiện khác → `{}`.
+              `phase=waiting`: chờ người nhận online trong thời hạn đổ chuông cấu hình. Khi người nhận kết nối,
+              server gửi `call.ringing` cho người gọi, `call.incoming` cho người nhận và bắt đầu thời hạn đổ chuông mới.
+              Nếu hết hạn chờ kết nối, cuộc gọi kết thúc với `missed / disconnected`.
             additionalProperties: true
       examples:
         - payload:
@@ -1329,13 +1341,14 @@ components:
           type: { const: call.incoming }
           data:
             type: object
-            required: [callId, conversationId, callType, caller, ringTimeoutSeconds]
+            required: [callId, conversationId, callType, caller, ringTimeoutSeconds, ringAudioAt]
             properties:
               callId: { type: string, format: uuid }
               conversationId: { type: string, format: uuid }
               callType: { $ref: '#/components/schemas/CallType' }
               caller: { $ref: '#/components/schemas/UserSummary' }
               ringTimeoutSeconds: { type: integer, example: 30 }
+              ringAudioAt: { type: integer, description: Mốc phát âm đổ chuông dùng chung tính bằng mili giây Unix }
       examples:
         - payload:
             type: call.incoming
@@ -1345,6 +1358,21 @@ components:
               callType: video
               caller: { id: 0f9c1a12-7c0d-4b8e-9d6a-3a2a2f5b7e10, username: alice_01, displayName: Alice, avatarUrl: null }
               ringTimeoutSeconds: 30
+              ringAudioAt: 1792238400350
+    CallRinging:
+      name: call.ringing
+      title: call.ringing
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type: { const: call.ringing }
+          data:
+            type: object
+            required: [callId, ringAudioAt]
+            properties:
+              callId: { type: string, format: uuid }
+              ringAudioAt: { type: integer, description: Mốc phát âm đổ chuông dùng chung tính bằng mili giây Unix }
     CallAccepted:
       name: call.accepted
       title: call.accepted

@@ -6,7 +6,7 @@ import { isValidNewPassword } from '../../../lib/authValidation.js';
 
 const emptyValues = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
-export default function ChangePasswordForm({ demo, onCancel }) {
+export default function ChangePasswordForm({ demo, onCancel, onSuccess }) {
   const { t } = useSettingsLanguage();
   const [values, setValues] = useState(emptyValues);
   const [notice, setNotice] = useState('');
@@ -30,6 +30,7 @@ export default function ChangePasswordForm({ demo, onCancel }) {
       await api('/users/me/password', { method: 'PATCH', body: values });
       setValues(emptyValues);
       setNotice(t("Đã đổi mật khẩu. Các phiên đăng nhập khác đã kết thúc."));
+      onSuccess?.();
     } catch (error) {
       setFailure(error.status === 404 || error instanceof TypeError ? t("Chưa thể kết nối chức năng đổi mật khẩu.") : error.message);
     } finally {

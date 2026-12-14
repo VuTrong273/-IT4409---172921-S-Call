@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { messageSender } from '../chatModel.js';
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
+import { AttachmentDownload, AttachmentImage } from './ChatAttachments.jsx';
 import { copyImageToClipboard } from '../chatClipboard.js';
 
 const timeOptions = { hour: '2-digit', minute: '2-digit' };
@@ -139,7 +140,7 @@ export default function ImageViewer({ image, conversation, gallery, profile, onS
     <div className="chat-image-main">
       <div ref={stage} className="chat-image-stage">
         <div className="chat-image-canvas" style={{ '--photo-zoom': zoom, '--photo-rotation': `${rotation}deg` }} data-sideways={rotation % 180 !== 0}>
-          <img ref={stageImage} src={image.url} alt={t("Ảnh đính kèm")} />
+          <AttachmentImage ref={stageImage} message={image} alt={t("Ảnh đính kèm")} />
         </div>
         {gallery.length > 1 && <div className="chat-image-navigation">
           <ImageControl icon="chevron" label={t("Ảnh trước")} disabled={index <= 0} onClick={() => select(gallery[index - 1])} />
@@ -154,7 +155,7 @@ export default function ImageViewer({ image, conversation, gallery, profile, onS
             {day && day !== previousDay && <p>{day}</p>}
             <button type="button" ref={photo.id === image.id ? thumbnail : undefined} aria-current={photo.id === image.id ? 'true' : undefined}
               aria-label={t("Xem ảnh đính kèm {#}", photoIndex + 1)} onClick={() => select(photo)}>
-              <img src={photo.url} alt="" loading="lazy" />
+              <AttachmentImage message={photo} alt="" loading="lazy" />
             </button>
           </div>;
         })}
@@ -166,7 +167,7 @@ export default function ImageViewer({ image, conversation, gallery, profile, onS
         <div><strong>{senderName}</strong>{sentTime && <time dateTime={image.createdAt}>{sentTime} · {sentDay}</time>}</div>
       </div>}
       <div className="chat-image-tools">
-        <a className="chat-image-control" href={image.url} download={downloadName} aria-label={t("Tải ảnh xuống")} title={t("Tải ảnh xuống")}><ActionIcon name="download" /></a>
+        <AttachmentDownload className="chat-image-control" message={image} download={downloadName} aria-label={t("Tải ảnh xuống")} title={t("Tải ảnh xuống")}><ActionIcon name="download" /></AttachmentDownload>
         <ImageControl icon="rotate" label={t("Xoay ảnh")} onClick={() => setRotation((angle) => (angle + 90) % 360)} />
         <ImageControl icon="zoomIn" label={t("Phóng to")} disabled={zoom >= MAX_ZOOM} onClick={() => changeZoom((scale) => scale + .25)} />
         <ImageControl icon="zoomOut" label={t("Thu nhỏ ảnh")} disabled={zoom <= 1} onClick={() => changeZoom((scale) => scale - .25)} />
@@ -177,7 +178,7 @@ export default function ImageViewer({ image, conversation, gallery, profile, onS
           <button type="button" onClick={copyImage}><ActionIcon name="copy" />{t("Sao chép ảnh")}</button>
           {onShare && <button type="button" onClick={() => runMenuAction(onShare)}><ActionIcon name="forward" />{t("Chia sẻ")}</button>}
           {onJump && <button type="button" onClick={() => runMenuAction(onJump)}><ActionIcon name="message" />{t("Xem tin nhắn gốc")}</button>}
-          <a href={image.url} download={downloadName} onClick={() => menu.current.hidePopover()}><ActionIcon name="download" />{t("Lưu về máy")}</a>
+          <AttachmentDownload message={image} download={downloadName} onClick={() => menu.current.hidePopover()}><ActionIcon name="download" />{t("Lưu về máy")}</AttachmentDownload>
           {onRecall && <button type="button" className="chat-image-danger" onClick={() => runMenuAction(onRecall)}><ActionIcon name="recall" />{t("Thu hồi")}</button>}
           {onDelete && <button type="button" className="chat-image-danger" onClick={() => runMenuAction(onDelete)}><ActionIcon name="trash" />{t("Chỉ xóa ở phía bạn")}</button>}
         </div>

@@ -17,6 +17,11 @@ export const setAccessToken = (token) => {
   accessToken = token;
 };
 
+export function invalidateSession() {
+  accessToken = null;
+  saveSession(null);
+}
+
 async function request(path, { method = 'GET', body, headers = {}, ...rest } = {}, token) {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
@@ -48,7 +53,7 @@ export function refreshSession() {
       return tokens.accessToken;
     })
     .catch((error) => {
-      if ((error.status === 401 || error.status === 403) && getSession() === previous) { accessToken = null; saveSession(null); }
+      if ((error.status === 401 || error.status === 403) && getSession() === previous) invalidateSession();
       throw error;
     })
     .finally(() => { refreshing = null; });
@@ -66,11 +71,11 @@ export async function api(path, options = {}) {
       const nextToken = await refreshSession();
       try { return await request(path, options, nextToken); }
       catch (retryError) {
-        if (retryError.status === 401 || retryError.code === 'ACCOUNT_BANNED') { accessToken = null; saveSession(null); }
+        if (retryError.status === 401 || retryError.code === 'ACCOUNT_BANNED') invalidateSession();
         throw retryError;
       }
     }
-    if (error.status === 401 || error.code === 'ACCOUNT_BANNED') { accessToken = null; saveSession(null); }
+    if (error.status === 401 || error.code === 'ACCOUNT_BANNED') invalidateSession();
     throw error;
   }
 }
@@ -78,5 +83,5 @@ export async function api(path, options = {}) {
 export async function logoutSession() {
   const current = getSession();
   try { if (current && !current.demo) await request('/auth/logout', { method: 'POST', body: { refreshToken: current.tokens.refreshToken } }, current.tokens.accessToken); }
-  finally { accessToken = null; saveSession(null); }
+  finally { invalidateSession(); }
 }

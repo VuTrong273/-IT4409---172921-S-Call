@@ -17,8 +17,8 @@
 .settings-avatar-copy p { margin-top: 4px; color: var(--chat-muted); font-size: 12px; }
 .settings-avatar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-top: 12px; }
 .settings-button { display: inline-flex; justify-content: center; align-items: center; min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 8px 16px; font-weight: 600; font-size: 13px; transition: background .15s; }
-.settings-button-primary { background: var(--chat-accent); color: #fff; }
-.settings-button-primary:hover:enabled { background: #5279d8; }
+.settings-button-primary { background: var(--chat-action); color: #fff; }
+.settings-button-primary:hover:enabled { background: var(--scall-blue-hover); }
 .settings-button-secondary { border-color: var(--chat-border); background: var(--chat-card); color: var(--chat-text); }
 .settings-button-secondary:hover:enabled { background: var(--chat-soft); }
 .settings-button:disabled:not([type="submit"]) { opacity: .45; }
@@ -33,7 +33,7 @@
 .settings-field input { height: 44px; }
 .settings-field textarea { resize: vertical; min-height: 98px; max-height: 240px; line-height: 1.6; }
 .settings-field input::placeholder, .settings-field textarea::placeholder { color: var(--chat-muted); opacity: .85; }
-.settings-field input:focus-visible, .settings-field textarea:focus-visible { outline: none; border-color: var(--chat-accent); }
+.settings-field input:focus-visible, .settings-field textarea:focus-visible { outline: none; border-color: var(--chat-highlight); }
 .settings-field input[readonly] { background: var(--chat-panel); color: var(--chat-muted); }
 .settings-field input[aria-invalid="true"] { border-color: #ca4141; }
 .settings-character-count { align-self: flex-end; }

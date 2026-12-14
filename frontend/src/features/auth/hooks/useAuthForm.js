@@ -1,4 +1,4 @@
-import { WORKSPACE_PATHS } from '../../../app/workspaceRoutes.js';
+import { roleHome } from '../../../app/workspaceRoutes.js';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api.js';
@@ -27,7 +27,19 @@ export default function useAuthForm(mode) {
   const [passwordError, setPasswordError] = useState('');
   const identifierValid = isValidAccountIdentifier(values.identifier);
   const canSignIn = identifierValid && Boolean(values.password);
-  const update = (key) => (event) => setValues((current) => ({ ...current, [key]: event.target.value }));
+  const email = values.email.trim();
+  const displayName = values.displayName.trim();
+  const username = values.username.trim();
+  const canRegister = Boolean(displayName && email.includes('@') && isValidAccountIdentifier(email)
+    && isValidUsername(username) && isValidNewPassword(values.password));
+  const update = (key) => (event) => {
+    const { value } = event.target;
+    setValues((current) => ({ ...current, [key]: value }));
+    if (isRegister) {
+      setError('');
+      setPasswordError('');
+    }
+  };
 
   async function submit(event) {
     event.preventDefault();
@@ -38,20 +50,20 @@ export default function useAuthForm(mode) {
       setPasswordError('Mật khẩu cần 8–72 ký tự, gồm ít nhất một chữ cái và một chữ số.');
       return;
     }
-    if (isRegister && !isValidUsername(values.username)) {
+    if (isRegister && !isValidUsername(username)) {
       setError('Tên đăng nhập cần 3–30 ký tự: chữ cái, số, dấu chấm hoặc gạch dưới.');
       return;
     }
-    if (!isRegister && !canSignIn) return;
+    if (isRegister ? !canRegister : !canSignIn) return;
     pending.current = true;
     setBusy(true);
     try {
       const body = isRegister
-        ? { email: values.email.trim(), username: values.username.trim(), displayName: values.displayName.trim(), password: values.password }
+        ? { email, username, displayName, password: values.password }
         : { identifier: values.identifier.trim(), password: values.password };
       const result = (!isRegister && demoLogin(body.identifier, body.password)) || await api(isRegister ? '/auth/register' : '/auth/login', { method: 'POST', body });
       signIn(result);
-      navigate(WORKSPACE_PATHS.chat);
+      navigate(roleHome(result.user.role));
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
     } finally {
@@ -60,5 +72,5 @@ export default function useAuthForm(mode) {
     }
   }
 
-  return { values, update, submit, busy, error, setError, passwordError, canSignIn, identifierValid };
+  return { values, update, submit, busy, error, setError, passwordError, canSignIn, canRegister, identifierValid };
 }

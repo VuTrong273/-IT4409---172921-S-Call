@@ -1,6 +1,7 @@
 import { translateWorkspace as t } from '../workspaceLanguage.js';
 import { useEffect, useId, useRef, useState } from 'react';
 import ActionIcon from './ConversationActionIcon.jsx';
+import { AttachmentDownload } from './ChatAttachments.jsx';
 
 const reactions = [
   ['👍', 'Thích'], ['❤️', 'Yêu thích'], ['😂', 'Haha'],
@@ -67,9 +68,9 @@ export function MessageMenu({ message, onAction, pinnedOnly = false, canPin = tr
       {!pinnedOnly && canChange && isImage && message.url &&
         <button type="button" onClick={() => choose('copy-image', imageRef.current)}><ActionIcon name="copy" />{t("Sao chép ảnh")}</button>}
       {!pinnedOnly && canChange && isAttachment && message.url &&
-        <a className="chat-message-download" href={message.url} download={message.name || t("Tệp đính kèm")} onClick={() => menuRef.current.hidePopover()}>
+        <AttachmentDownload className="chat-message-download" message={message} download={message.name || t("Tệp đính kèm")} onClick={() => menuRef.current.hidePopover()}>
           <ActionIcon name="download" />{t("Lưu về máy")}
-        </a>}
+        </AttachmentDownload>}
       {canChange && canPin && <button type="button" onClick={() => choose('pin')}><ActionIcon name={message.pinnedAt ? 'pinOff' : 'pin'} />{pinLabel}</button>}
       {!pinnedOnly && <>
         {canChange && message.mine && <button type="button" className="chat-details-danger" onClick={() => choose('recall')}><ActionIcon name="recall" />{t("Thu hồi")}</button>}

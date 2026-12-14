@@ -145,7 +145,7 @@ function ConversationMenu({ person, pinSet, onAction, onMute }) {
   </>;
 }
 
-export default function ConversationList({ people, contacts, pins, activeId, tab, filter, archived, onSelect, profileId, historyFor, onAction, onMute, onNewGroup, onFilterChange, onToggleArchive }) {
+export default function ConversationList({ people, contacts, pins, activeId, tab, filter, archived, onSelect, profileId, mobileAccount, historyFor, onAction, onMute, onNewGroup, onFilterChange, onToggleArchive, searchContacts, searchConversations, searchRevisions }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [searching, setSearching] = useState(false);
   const [category, setCategory] = useState('all');
@@ -211,11 +211,12 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
   }}>
     <header className="chat-list-heading">
       <h1>{friendsOnly ? t("Bạn bè") : tab === 'calls' ? t("Cuộc gọi") : t("Tin nhắn")}</h1>
+      {mobileAccount}
     </header>
     <div className="chat-sidebar-search-row">
       <div className="chat-search chat-panel-search-field" role="search">
         <ConversationActionIcon name="search" />
-        <input ref={searchInput} aria-label={t("Tìm trong Tin nhắn")} placeholder={t("Nhập từ khóa để tìm kiếm")} value={filter}
+        <input ref={searchInput} aria-label={t("Tìm trong Tin nhắn")} placeholder={t("Nhập từ khóa để tìm kiếm")} value={filter} maxLength={100}
           onFocus={() => setSearching(true)} onClick={() => setSearching(true)} onChange={(event) => {
             setSearching(true);
             onFilterChange(event.target.value);
@@ -245,7 +246,8 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
     </div>}
     <div className="chat-contact-scroll">
       {searching ? <SidebarSearchResults query={search} category={category} people={people} contacts={contacts}
-        recentIds={recentIds} historyFor={historyFor} onOpen={openSearchResult} />
+        recentIds={recentIds} historyFor={historyFor} onOpen={openSearchResult}
+        searchContacts={searchContacts} searchConversations={searchConversations} searchRevisions={searchRevisions} />
         : tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>{t("Chưa có cuộc gọi")}</h2><p>{t("Lịch sử cuộc gọi sẽ xuất hiện ở đây.")}</p></div> : <>
         {pinned.length > 0 && <section>
           <h2 className="chat-list-label">{t("Đã ghim")}</h2>

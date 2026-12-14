@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { formatFileSize, getConversationSenders } from '../chatModel.js';
 import { translateWorkspace as t } from '../workspaceLanguage.js';
 import ActionIcon from './ConversationActionIcon.jsx';
+import { AttachmentDownload, AttachmentImage } from './ChatAttachments.jsx';
 import ConversationFilters, { ConversationSearchField, emptyDateFilter, matchesDateFilter } from './ConversationFilters.jsx';
 
 export const mediaTabs = [
@@ -38,16 +39,16 @@ function SharedMediaItem({ item, type, index, onImage, onAction }) {
 
   return <li className="chat-shared-media-item">
     {isImage ? <button type="button" className="chat-shared-media-photo" aria-label={t("Xem ảnh đính kèm {#}", index + 1)} onClick={() => onImage(message)}>
-      <img ref={photo} src={message.url} alt="" loading="lazy" />
+      <AttachmentImage ref={photo} message={message} alt="" loading="lazy" />
     </button> : link ? <a className="chat-shared-file chat-shared-link" href={link.href} target="_blank" rel="noopener noreferrer">
       <strong>{link.hostname}</strong><small>{link.text}</small>
-    </a> : <a className="chat-shared-file chat-shared-attachment" href={message.url} download={message.name}>
+    </a> : <AttachmentDownload className="chat-shared-file chat-shared-attachment" message={message}>
       <span className="chat-shared-attachment-icon"><ActionIcon name="file" /></span>
       <span className="chat-shared-attachment-info">
         <strong>{message.name || t("Tệp đính kèm")}</strong>
         <small>{formatFileSize(message.size)}</small>
       </span>
-    </a>}
+    </AttachmentDownload>}
     <button ref={trigger} type="button" className="chat-shared-media-menu-trigger" aria-label={t("Tùy chọn mục {#}", index + 1)} popoverTarget={id}>
       <ActionIcon name="more" />
     </button>
@@ -62,9 +63,9 @@ function SharedMediaItem({ item, type, index, onImage, onAction }) {
       {(isImage || link) && <button type="button" onClick={() => run('copy')}><ActionIcon name="copy" />{t(isImage ? "Sao chép ảnh" : "Sao chép liên kết")}</button>}
       <button type="button" onClick={() => run('forward')}><ActionIcon name="forward" />{t("Chia sẻ")}</button>
       <button type="button" onClick={() => run('jump')}><ActionIcon name="message" />{t("Xem tin nhắn gốc")}</button>
-      {!link && <a href={message.url} download={message.name || (isImage ? 'image' : t("Tệp đính kèm"))} onClick={() => menu.current.hidePopover()}>
+      {!link && <AttachmentDownload message={message} download={message.name || (isImage ? 'image' : t("Tệp đính kèm"))} onClick={() => menu.current.hidePopover()}>
         <ActionIcon name="download" />{t("Lưu về máy")}
-      </a>}
+      </AttachmentDownload>}
       {message.mine && <button type="button" className="chat-details-danger" onClick={() => run('recall')}><ActionIcon name="recall" />{t("Thu hồi")}</button>}
       <button type="button" className="chat-details-danger" onClick={() => run('delete')}><ActionIcon name="trash" />{t("Chỉ xóa ở phía bạn")}</button>
     </div>

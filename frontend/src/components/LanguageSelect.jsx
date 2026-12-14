@@ -5,6 +5,6 @@ const languages = [
   { value: 'en', label: 'English', lang: 'en' },
 ];
 
-export default function LanguageSelect({ value, onChange, label }) {
-  return <MenuSelect label={label} value={value} onChange={onChange} options={languages} />;
+export default function LanguageSelect({ value, onChange, label, showLabel = false }) {
+  return <MenuSelect label={label} triggerText={showLabel ? label : undefined} value={value} onChange={onChange} options={languages} />;
 }

@@ -4,6 +4,7 @@ import { getSession } from '../../../lib/session.js';
 import { isDemoSession } from '../../auth/demoAccount.js';
 import { canUseGroupPermission, conversationPreview, countMessageCharacters, createDemoChat, groupAvatarError, isGroupLeader, MESSAGE_CHARACTER_LIMIT, MIN_GROUP_MEMBERS, nextGroupLeader, sharedMessageLinks, sortConversationsByLatestMessage } from '../chatModel.js';
 import { callMessageEntry } from '../../calls/callModel.js';
+import useServerConversations from './useServerConversations.js';
 
 let sequence = 0;
 
@@ -21,9 +22,16 @@ function restoreChat(friends, storageKey) {
   return { ...initial, activeId: friend.id, people: [...initial.people, { ...friend, preview: '', time: '', unread: 0 }] };
 }
 
-export default function useConversations(friends) {
+export default function useConversations(friends, visible, socket) {
+  const demo = isDemoSession(getSession());
+  const local = useDemoConversations(friends, demo);
+  const remote = useServerConversations(!demo, friends, visible, socket);
+  return demo ? local : remote;
+}
+
+function useDemoConversations(friends, enabled) {
   const userId = getSession()?.user?.id;
-  const storageKey = userId ? 's-call-active-chat:' + userId : null;
+  const storageKey = enabled && userId ? 's-call-active-chat:' + userId : null;
   const [initial] = useState(() => restoreChat(friends, storageKey));
   const [people, setPeople] = useState(initial.people);
   const [activeId, setActiveId] = useState(initial.activeId ?? null);

@@ -2,12 +2,18 @@ import { useState } from 'react';
 import { getSession } from '../../../lib/session.js';
 import { isDemoSession } from '../../auth/demoAccount.js';
 import { createDemoChat } from '../../conversations/chatModel.js';
+import useServerFriends from './useServerFriends.js';
 
-// Local relationship state until the friends API is connected.
-// No request is sent to the server until the friends endpoints are implemented.
 export default function useFriends() {
+  const demo = isDemoSession(getSession());
+  const local = useDemoFriends(demo);
+  const remote = useServerFriends(!demo);
+  return demo ? local : remote;
+}
+
+function useDemoFriends(demo) {
   const [directory, setDirectory] = useState(() => {
-    if (!isDemoSession(getSession())) return [];
+    if (!demo) return [];
     const demoContacts = createDemoChat().people.filter((person) => person.type !== 'group');
     return [...demoContacts,
       { id: 'demo-trang', name: 'Thu Trang', username: 'thutrang' },

@@ -1,4 +1,5 @@
 const paths = {
+  dashboard: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   settings: <><path d="m10 3-.6 2.2-1.7 1L5.5 6l-2 3.4L5 11v2l-1.5 1.6 2 3.4 2.2-.2 1.7 1L10 21h4l.6-2.2 1.7-1 2.2.2 2-3.4L19 13v-2l1.5-1.6-2-3.4-2.2.2-1.7-1L14 3z" /><circle cx="12" cy="12" r="3" /></>,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
   file: <><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10ZM13 3v7h7M8 14h8m-8 3h5" /></>,
@@ -26,6 +27,7 @@ const paths = {
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></>,
   camera: <><path d="M3 7h4l2-3h6l2 3h4v13H3z" /><circle cx="12" cy="13" r="3" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
+  pageLast: <path d="m7 6 6 6-6 6M18 6v12" />,
   pencil: <><path d="m14 6 4 4M4 20l4-.8L20 7l-4-4L4.8 15.2 4 20Z" /></>,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>,
   bellOff: <><path d="m3 3 18 18M18 12V8a6 6 0 0 0-9-5M6 8c0 7-3 7-3 9h14M10 21h4" /></>,
@@ -36,8 +38,9 @@ const paths = {
   unarchive: <><rect x="3" y="3" width="18" height="5" rx="1" /><path d="M5 8v12h14V8m-7 9v-6m-3 3 3-3 3 3" /></>,
   trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></>,
+  unlock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0m-4 7v3" /></>,
 };
 
-export default function ConversationActionIcon({ name }) {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+export default function ConversationActionIcon({ name, size = 20 }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
