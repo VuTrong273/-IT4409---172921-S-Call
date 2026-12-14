@@ -82,17 +82,6 @@ async function loadAuditActors(client, signal) {
   return [...new Map(groups.flat().map((account) => [account.id, account])).values()];
 }
 
-function DateRangeFields({ from, to, onFromChange, onToChange }) {
-  return <>
-    <label className="admin-date-field">{tr('Từ ngày', 'From')}
-      <input type="date" value={from} max={to || undefined} onChange={(event) => onFromChange(event.target.value)} />
-    </label>
-    <label className="admin-date-field">{tr('Đến ngày', 'To')}
-      <input type="date" value={to} min={from || undefined} onChange={(event) => onToChange(event.target.value)} />
-    </label>
-  </>;
-}
-
 function AccountIdentity({ user }) {
   return <div className="admin-identity">
     <Avatar contact={user} showPresence={false} />
@@ -234,18 +223,21 @@ export function AdminAccounts({ client, version, admins, onAction }) {
     </div>
     <ResultState result={result} />
     {data && (data.items.length ? <div className="admin-table-scroll" tabIndex={0} role="region" aria-label={admins ? tr('Danh sách Admin', 'Admin list') : tr('Danh sách người dùng', 'User list')}>
-      <table>
-        <thead><tr>
-          <th scope="col">{tr('Tài khoản', 'Account')}</th><th scope="col">Email</th>
-          <th scope="col">{admins ? tr('Trạng thái', 'Status') : tr('Trạng thái tài khoản', 'Account status')}</th><th scope="col">{tr('Ngày tạo', 'Created')}</th>
-          <th scope="col" className="admin-action-column" aria-label={tr('Thao tác', 'Actions')} />
+      <table className="admin-account-table" role="table">
+        <thead role="rowgroup"><tr role="row">
+          <th role="columnheader" scope="col">{tr('Tài khoản', 'Account')}</th><th role="columnheader" scope="col">Email</th>
+          <th role="columnheader" scope="col">{admins ? tr('Trạng thái', 'Status') : tr('Trạng thái tài khoản', 'Account status')}</th><th role="columnheader" scope="col">{tr('Ngày tạo', 'Created')}</th>
+          <th role="columnheader" scope="col" className="admin-action-column" aria-label={tr('Thao tác', 'Actions')} />
         </tr></thead>
-        <tbody>{data.items.map((user) => <tr key={user.id}>
-          <td><button type="button" className="admin-account-link" onClick={() => onAction('details', user)}><AccountIdentity user={user} /></button></td>
-          <td>{user.email || '—'}</td>
-          <td><AccountStatus user={user} short={!admins} /></td>
-          <td>{admins ? formatDate(user.createdAt) : formatCreationDate(user.createdAt)}</td>
-          <td className="admin-action-column">
+        <tbody role="rowgroup">{data.items.map((user) => <tr key={user.id} role="row">
+          <td role="cell"><button type="button" className="admin-account-link" onClick={() => onAction('details', user)}><AccountIdentity user={user} /></button></td>
+          <td role="cell">{user.email || '—'}</td>
+          <td role="cell"><AccountStatus user={user} short={!admins} /></td>
+          <td role="cell">
+            <span className="admin-mobile-label" aria-hidden="true">{tr('Ngày tạo', 'Created')}</span>
+            {admins ? formatDate(user.createdAt) : formatCreationDate(user.createdAt)}
+          </td>
+          <td role="cell" className="admin-action-column">
             <FriendsRowMenu name={user.displayName || user.username} triggerClass="chat-icon-button admin-account-menu-toggle"
               actions={accountActions(user, admins, onAction)} />
           </td>
@@ -259,8 +251,8 @@ export function AdminAccounts({ client, version, admins, onAction }) {
 export function AdminAudit({ client, version }) {
   const [action, setAction] = useState('');
   const [actorId, setActorId] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [dateFilter, setDateFilter] = useState(emptyDateFilter);
+  const { from, to } = dateFilter;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(pageSizes[0]);
   const actions = auditActions();
@@ -286,13 +278,8 @@ export function AdminAudit({ client, version }) {
         onChange={(value) => { setAction(value); setPage(1); }} />
       <MenuSelect label={tr('Người thực hiện', 'Actor')} options={actorOptions} value={actorId} disabled={actors.loading || Boolean(actors.error)}
         onChange={(value) => { setActorId(value); setPage(1); }} />
-      <DateRangeFields from={from} to={to} onFromChange={(value) => {
-        setFrom(value); setPage(1);
-        if (to && value > to) setTo(value);
-      }} onToChange={(value) => {
-        setTo(value); setPage(1);
-        if (value && from > value) setFrom(value);
-      }} />
+      <AdminDateFilter value={dateFilter} label={tr('Thời gian', 'Time')} dialogLabel={tr('Chọn thời gian', 'Choose time')} allowFuture
+        onChange={(value) => { setDateFilter(value); setPage(1); }} />
     </div>
     {actors.error && <div className="admin-empty" role="alert">
       <p>{tr('Không tải được danh sách người thực hiện.', 'Could not load the actors.')}</p>
@@ -300,16 +287,17 @@ export function AdminAudit({ client, version }) {
     </div>}
     <ResultState result={result} />
     {data && (data.items.length ? <div className="admin-table-scroll" tabIndex={0} role="region" aria-label={tr('Bảng nhật ký thao tác', 'Audit log table')}>
-      <table>
-        <thead><tr>
-          <th scope="col">{tr('Thao tác', 'Action')}</th><th scope="col">{tr('Người thực hiện', 'Actor')}</th>
-          <th scope="col">{tr('Đối tượng', 'Target')}</th><th scope="col">{tr('Thời gian', 'Time')}</th><th scope="col">IP</th>
+      <table className="admin-audit-table" role="table">
+        <thead role="rowgroup"><tr role="row">
+          <th role="columnheader" scope="col">{tr('Thao tác', 'Action')}</th><th role="columnheader" scope="col">{tr('Người thực hiện', 'Actor')}</th>
+          <th role="columnheader" scope="col">{tr('Đối tượng', 'Target')}</th><th role="columnheader" scope="col">{tr('Thời gian', 'Time')}</th><th role="columnheader" scope="col">IP</th>
         </tr></thead>
-        <tbody>{data.items.map((log) => <tr key={log.id}>
-          <td><strong>{actions[log.action] ?? log.action}</strong>{log.metadata?.reason && <small className="admin-audit-reason">{log.metadata.reason}</small>}</td>
-          <td>{log.actor?.displayName || log.actor?.username || '—'}</td>
-          <td>{log.target?.displayName || log.target?.username || '—'}</td>
-          <td>{formatDate(log.createdAt, true)}</td><td>{log.ipAddress || '—'}</td>
+        <tbody role="rowgroup">{data.items.map((log) => <tr key={log.id} role="row">
+          <td role="cell"><strong>{actions[log.action] ?? log.action}</strong>{log.metadata?.reason && <small className="admin-audit-reason">{log.metadata.reason}</small>}</td>
+          <td role="cell"><span className="admin-mobile-label" aria-hidden="true">{tr('Người thực hiện', 'Actor')}</span>{log.actor?.displayName || log.actor?.username || '—'}</td>
+          <td role="cell"><span className="admin-mobile-label" aria-hidden="true">{tr('Đối tượng', 'Target')}</span>{log.target?.displayName || log.target?.username || '—'}</td>
+          <td role="cell"><span className="admin-mobile-label" aria-hidden="true">{tr('Thời gian', 'Time')}</span>{formatDate(log.createdAt, true)}</td>
+          <td role="cell"><span className="admin-mobile-label" aria-hidden="true">IP</span>{log.ipAddress || '—'}</td>
         </tr>)}</tbody>
       </table>
     </div> : <p className="admin-empty">{tr('Chưa có thao tác phù hợp.', 'No matching activity.')}</p>)}

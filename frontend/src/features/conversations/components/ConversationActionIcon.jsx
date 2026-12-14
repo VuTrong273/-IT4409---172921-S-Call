@@ -39,6 +39,7 @@ const paths = {
   trash: <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></>,
   lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" /></>,
   unlock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0m-4 7v3" /></>,
+  shieldCheck: <><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6Z" /><path d="m9 12 2 2 4-4" /></>,
 };
 
 export default function ConversationActionIcon({ name, size = 20 }) {
