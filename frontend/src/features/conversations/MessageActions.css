@@ -92,6 +92,10 @@
 .chat-reaction-trigger[aria-pressed="false"] { background: transparent; }
 .chat-reaction-picker { position: absolute; inset-inline-end: 6px; inset-block-end: -16px; z-index: 1; }
 .chat-reaction-picker .chat-reaction-trigger { width: 26px; height: 26px; }
+.chat-reaction-picker:has(> .chat-reaction-trigger.has-reactions) { opacity: 1; pointer-events: auto; }
+.chat-reaction-picker .chat-reaction-trigger.has-reactions { display: flex; width: auto; min-width: 26px; gap: 1px; padding-inline: 5px; border: 1px solid var(--chat-border); border-radius: 13px; background: var(--chat-card); font-size: 13px; line-height: 1; }
+.chat-reaction-trigger.has-reactions small { margin-inline-start: 3px; color: var(--chat-muted); font-size: 12px; }
+.chat-reaction-trigger.has-reactions[aria-pressed="true"] { border-color: var(--chat-accent); }
 .chat-reaction-options { position: absolute; z-index: 3; bottom: 100%; left: 0; display: flex; visibility: hidden; width: max-content; align-items: center; gap: 2px; border: 1px solid var(--chat-border); border-radius: 18px; padding: 4px; background: var(--chat-card); box-shadow: 0 6px 18px #152a4d22; }
 .chat-reaction-picker:has(:focus-visible) .chat-reaction-options,
 .is-touch-active .chat-reaction-options { visibility: visible; }

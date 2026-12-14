@@ -3,7 +3,7 @@ import { config } from '../config.js';
 import { query, withTransaction } from '../db.js';
 import { errors } from '../lib/errors.js';
 import { escapeLike } from '../lib/http.js';
-import { PROFILE_COLUMNS, userProfile, userSummary } from '../lib/serializers.js';
+import { iso, PROFILE_COLUMNS, personalFields, userProfile, userSummary } from '../lib/serializers.js';
 import { hub } from '../realtime/hub.js';
 import { minio } from '../storage.js';
 import { assertNotDemoAccount, hashPassword, verifyPassword } from './accounts.js';
@@ -22,16 +22,22 @@ export async function getMe(userId) {
   return userProfile(await loadProfileRow(userId));
 }
 
-export async function updateMe(userId, { displayName, bio }) {
+const PROFILE_UPDATE_COLUMNS = {
+  displayName: 'display_name',
+  bio: 'bio',
+  gender: 'gender',
+  dateOfBirth: 'date_of_birth',
+  phoneNumber: 'phone_number',
+};
+
+/** `changes`: giá trị undefined = giữ nguyên, null = xóa. */
+export async function updateMe(userId, changes) {
   const sets = [];
   const params = [userId];
-  if (displayName !== undefined) {
-    params.push(displayName);
-    sets.push(`display_name = $${params.length}`);
-  }
-  if (bio !== undefined) {
-    params.push(bio);
-    sets.push(`bio = $${params.length}`);
+  for (const [field, column] of Object.entries(PROFILE_UPDATE_COLUMNS)) {
+    if (changes[field] === undefined) continue;
+    params.push(changes[field]);
+    sets.push(`${column} = $${params.length}`);
   }
   const { rows } = await query(`UPDATE users SET ${sets.join(', ')} WHERE id = $1 RETURNING ${PROFILE_COLUMNS}`, params);
   return userProfile(rows[0]);
@@ -120,7 +126,7 @@ export async function deactivate(auth, password) {
 // ---------------------------------------------------------------------------
 // $1 = người đang xem. Loại trừ người đã chặn người xem.
 const PUBLIC_USER_SELECT = `
-  SELECT u.id, u.username, u.display_name, u.avatar_object_key, u.bio,
+  SELECT u.id, u.username, u.display_name, u.avatar_object_key, u.bio, u.gender, u.date_of_birth,
          CASE WHEN b.blocker_id IS NOT NULL THEN 'blocked'
               WHEN f.user_low_id IS NOT NULL THEN 'friend'
               WHEN fr.sender_id = $1 THEN 'request_sent'
@@ -140,6 +146,7 @@ export function publicUser(row) {
   return {
     ...userSummary(row),
     bio: row.bio ?? null,
+    ...personalFields(row),
     relationship: row.relationship,
     friendRequestId: pending ? row.friend_request_id : null,
   };
@@ -163,6 +170,39 @@ export async function searchUsers(viewerId, q) {
     ));
   }
   return rows.map(publicUser);
+}
+
+// ---------------------------------------------------------------------------
+// Biệt danh riêng tư (chỉ người đặt thấy)
+// ---------------------------------------------------------------------------
+
+export async function listNicknames(ownerId) {
+  const { rows } = await query(
+    `SELECT n.target_id, n.nickname, n.updated_at FROM user_nicknames n JOIN users u ON u.id = n.target_id
+      WHERE n.owner_id = $1 AND u.status <> 'deleted' ORDER BY n.updated_at DESC`,
+    [ownerId]
+  );
+  return rows.map((r) => ({ userId: r.target_id, nickname: r.nickname, updatedAt: iso(r.updated_at) }));
+}
+
+/** `nickname` = null: xóa biệt danh. Người được đặt phải là người dùng thường chưa bị xóa. */
+export async function setNickname(ownerId, targetId, nickname) {
+  if (ownerId === targetId) throw errors.validation([{ field: 'userId', message: 'Không đặt biệt danh cho chính mình' }]);
+  const { rows: target } = await query(`SELECT 1 FROM users WHERE id = $1 AND role = 'user' AND status <> 'deleted'`, [
+    targetId,
+  ]);
+  if (!target[0]) throw errors.notFound('Không tìm thấy người dùng');
+  if (nickname) {
+    await query(
+      `INSERT INTO user_nicknames (owner_id, target_id, nickname) VALUES ($1, $2, $3)
+       ON CONFLICT (owner_id, target_id) DO UPDATE SET nickname = EXCLUDED.nickname, updated_at = now()`,
+      [ownerId, targetId, nickname]
+    );
+  } else {
+    await query(`DELETE FROM user_nicknames WHERE owner_id = $1 AND target_id = $2`, [ownerId, targetId]);
+  }
+  hub.sendToUser(ownerId, 'user.nickname.updated', { userId: targetId, nickname: nickname || null });
+  return { userId: targetId, nickname: nickname || null };
 }
 
 export async function getPublicUser(viewerId, userId) {

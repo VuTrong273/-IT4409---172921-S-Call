@@ -40,7 +40,7 @@ adminRouter.get(
   })
 );
 
-// GET /admin/users?q=&role=&status=&sort=&page=&pageSize=
+// GET /admin/users?q=&role=&status=&from=&to=&sort=&page=&pageSize=
 adminRouter.get(
   '/users',
   asyncHandler(async (req, res) => {
@@ -50,8 +50,11 @@ adminRouter.get(
     const role = oneOf(v, req.query.role, 'role', admin.USER_ROLES);
     const status = oneOf(v, req.query.status, 'status', admin.USER_STATUSES);
     const sort = oneOf(v, req.query.sort, 'sort', admin.SORT_KEYS);
+    const from = dateParam(v, req.query.from, 'from');
+    const to = dateParam(v, req.query.to, 'to');
+    if (from && to && from > to) v.fail('from', 'from phải trước hoặc bằng to');
     v.done();
-    res.json(await admin.listUsers({ q: q || undefined, role, status, sort }, pagination));
+    res.json(await admin.listUsers({ q: q || undefined, role, status, from, to, sort }, pagination));
   })
 );
 

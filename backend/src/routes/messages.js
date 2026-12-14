@@ -98,7 +98,30 @@ conversationMessagesRouter.post(
   requireUnlocked,
   singleFile(config.upload.maxFileMb),
   asyncHandler(async (req, res) => {
+    messages.assertCanSend(req.membership);
     res.status(201).json(await attachments.uploadAttachment(req.membership, req.file));
+  })
+);
+
+// GET /conversations/{id}/pinned-messages  (tin đã ghim, mới ghim trước)
+conversationMessagesRouter.get(
+  '/pinned-messages',
+  requireUnlocked,
+  asyncHandler(async (req, res) => {
+    res.json(await messages.listPinnedMessages(req.membership));
+  })
+);
+
+// POST /conversations/{id}/clear-history  { throughMessageId? }  (xóa lịch sử ở phía mình)
+conversationMessagesRouter.post(
+  '/clear-history',
+  requireUnlocked,
+  asyncHandler(async (req, res) => {
+    const body = req.body === undefined ? {} : requireObjectBody(req.body);
+    const v = createValidator();
+    const throughMessageId = body.throughMessageId == null ? undefined : intParam(v, body.throughMessageId, 'throughMessageId');
+    v.done();
+    res.json(await messages.clearHistory(req.membership, throughMessageId));
   })
 );
 
@@ -132,17 +155,76 @@ attachmentsRouter.get(
   })
 );
 
-// ----- /messages/{messageId}/recall -----
+// ----- /messages/... -----
 export const messagesRouter = Router();
 messagesRouter.use(requireAuth, requireRole('user'));
 
+// GET /messages/search?q=&kind=text|file&before=&limit=  (mọi hội thoại, trừ hội thoại đã đặt PIN)
+messagesRouter.get(
+  '/search',
+  asyncHandler(async (req, res) => {
+    const v = createValidator();
+    const q = v.string(req.query.q, 'q', { min: 1, max: 100, label: 'từ khóa' });
+    const { kind } = req.query;
+    if (kind !== undefined && kind !== 'text' && kind !== 'file') v.fail('kind', 'kind phải là text hoặc file');
+    const before = intParam(v, req.query.before, 'before');
+    const limit = intParam(v, req.query.limit, 'limit', { max: 50 }) ?? 20;
+    v.done();
+    res.json(await messages.searchAllMessages(req.auth.userId, { q, kind, before, limit }));
+  })
+);
+
+// messageId sai định dạng -> 404 (giống không tồn tại)
+messagesRouter.param('messageId', (req, res, next, value) => {
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) return next(errors.notFound('Không tìm thấy tin nhắn'));
+  req.messageId = id;
+  next();
+});
+
+// POST /messages/{id}/recall
 messagesRouter.post(
   '/:messageId/recall',
   asyncHandler(async (req, res) => {
-    const v = createValidator();
-    const messageId = intParam(v, req.params.messageId, 'messageId');
-    if (messageId === undefined) throw errors.notFound('Không tìm thấy tin nhắn');
-    v.done();
-    res.json(await messages.recallMessage(req.auth.userId, messageId, { canRead: canReadWith(req) }));
+    res.json(await messages.recallMessage(req.auth.userId, req.messageId, { canRead: canReadWith(req) }));
   })
 );
+
+// DELETE /messages/{id}  (xóa ở phía mình)
+messagesRouter.delete(
+  '/:messageId',
+  asyncHandler(async (req, res) => {
+    await messages.hideMessage(req.auth.userId, req.messageId, { canRead: canReadWith(req) });
+    res.status(204).end();
+  })
+);
+
+// PUT /messages/{id}/reaction  { emoji }
+messagesRouter.put(
+  '/:messageId/reaction',
+  asyncHandler(async (req, res) => {
+    const body = requireObjectBody(req.body);
+    if (!messages.REACTIONS.includes(body.emoji)) {
+      throw errors.validation([{ field: 'emoji', message: `emoji phải là một trong: ${messages.REACTIONS.join(' ')}` }]);
+    }
+    res.json(await messages.setReaction(req.auth.userId, req.messageId, body.emoji, { canRead: canReadWith(req) }));
+  })
+);
+
+// DELETE /messages/{id}/reaction
+messagesRouter.delete(
+  '/:messageId/reaction',
+  asyncHandler(async (req, res) => {
+    res.json(await messages.setReaction(req.auth.userId, req.messageId, null, { canRead: canReadWith(req) }));
+  })
+);
+
+// PUT /messages/{id}/pin  |  DELETE /messages/{id}/pin
+for (const [method, pinned] of [['put', true], ['delete', false]]) {
+  messagesRouter[method](
+    '/:messageId/pin',
+    asyncHandler(async (req, res) => {
+      res.json(await messages.setPinned(req.auth.userId, req.messageId, pinned, { canRead: canReadWith(req) }));
+    })
+  );
+}

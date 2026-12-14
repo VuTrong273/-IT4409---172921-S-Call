@@ -34,9 +34,11 @@ export default function useProfile() {
       if (current?.user.id !== userId) throw new Error(t("Phiên đăng nhập đã thay đổi."));
       saveSession({ ...current, user: { ...current.user, ...update } });
     }
-    const { displayName, bio } = next;
-    if (displayName !== profile.displayName || bio !== profile.bio) {
-      const saved = await api('/users/me', { method: 'PATCH', body: { displayName, bio } });
+    const fields = ['displayName', 'bio', 'gender', 'dateOfBirth', 'phoneNumber'];
+    const changed = Object.fromEntries(fields.filter((field) => (next[field] ?? null) !== (profile[field] ?? null))
+      .map((field) => [field, next[field] ?? null]));
+    if (Object.keys(changed).length) {
+      const saved = await api('/users/me', { method: 'PATCH', body: changed });
       if (saved?.id !== userId) throw new Error(t("Phản hồi hồ sơ không hợp lệ."));
       applyProfile(saved);
     }

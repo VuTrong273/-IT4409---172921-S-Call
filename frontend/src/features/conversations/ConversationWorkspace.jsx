@@ -70,7 +70,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const friends = useFriends();
   const contacts = friends.friends.map((user) => ({ ...user, name: user.displayName }));
   const socket = useRef(null);
-  const chat = useConversations(contacts, tab === 'chat', socket);
+  const chat = useConversations(contacts, tab === 'chat', socket, friends.nicknames);
   useWorkspaceSocket(chat.remote, (frame) => {
     const { type, data } = frame;
     serverCalls.receive(frame);
@@ -84,6 +84,9 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     if (type === 'typing.updated') typing.receiveTyping(data);
     if (type === 'message.new') chat.receiveMessage(data);
     if (type === 'message.recalled') { chat.receiveRecall(data); chat.refresh(); }
+    if (type === 'message.updated') chat.receiveUpdate?.(data);
+    if (type === 'message.hidden') chat.receiveHidden?.(data);
+    if (type === 'user.nickname.updated') friends.receiveNickname?.(data);
   }, socket);
   const serverCalls = useServerCalls(socket, chat);
   const previewCalls = usePreviewCalls();
@@ -196,7 +199,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const viewedGroupLocked = viewedGroup && pins[viewedGroup.id] && !isUnlocked(viewedGroup.id);
   const canShowPanel = tab === 'chat' && Boolean(chat.active) && !isLocked;
   const detailsOpen = canShowPanel && !searchOpen && detailsRequested;
-  const pinnedMessages = chat.history.filter((message) => message.pinnedAt && !message.recalled)
+  // Server: danh sách ghim tải riêng (gồm cả tin cũ chưa tải lịch sử); bản demo: lọc từ lịch sử
+  const pinnedMessages = chat.pinnedMessages ?? chat.history.filter((message) => message.pinnedAt && !message.recalled)
     .sort((a, b) => b.pinnedAt - a.pinnedAt);
   const [latestPin, ...otherPins] = pinnedMessages;
   const pinListOpen = showPinList && otherPins.length > 0;
@@ -213,6 +217,14 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   useEffect(() => {
     if (!otherPins.length || isLocked) setShowPinList(false);
   }, [otherPins.length, isLocked]);
+
+  // Tin cần nhảy tới (ghim, trích dẫn, kết quả tìm kiếm) nằm ngoài phần lịch sử đã tải: tải thêm các trang cũ hơn
+  useEffect(() => {
+    if (!jumpTarget || !chat.revealMessage || !chat.history.length) return;
+    if (chat.history.some((message) => message.id === jumpTarget.id)) return;
+    const serverId = Number(String(jumpTarget.id).split(':')[0]);
+    if (serverId) chat.revealMessage({ id: jumpTarget.id, serverId });
+  }, [jumpTarget, chat.history.length]);
 
   useEffect(() => {
     if (!latestCall || recordedCall.current === latestCall.id) return;
@@ -581,6 +593,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       activeId={chat.active?.id} tab={tab} filter={filter} archived={archived} contacts={contacts} pins={pins} onSelect={selectConversation}
       onAction={handleRowAction} onMute={muteConversation} onNewGroup={() => setNewGroup({})} onFilterChange={setFilter}
       onToggleArchive={() => setArchived((current) => !current)} searchContacts={friends.searchFriends} searchConversations={chat.searchConversations}
+      searchMessages={chat.searchMessages}
       searchRevisions={{ contacts: friends.searchRevision, conversations: chat.searchRevision }} />}
     <main className={`chat-main ${detailsOpen || (canShowPanel && searchOpen) ? 'chat-main-with-panel' : ''}`} aria-label={chat.active ? t("Cuộc trò chuyện với {#}", chat.active.name) : t("Tin nhắn")}>
       {tab === 'calls' ? <CallLauncher contacts={contacts} onCall={startCall} />

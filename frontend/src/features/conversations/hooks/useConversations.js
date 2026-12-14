@@ -22,10 +22,10 @@ function restoreChat(friends, storageKey) {
   return { ...initial, activeId: friend.id, people: [...initial.people, { ...friend, preview: '', time: '', unread: 0 }] };
 }
 
-export default function useConversations(friends, visible, socket) {
+export default function useConversations(friends, visible, socket, nicknames) {
   const demo = isDemoSession(getSession());
   const local = useDemoConversations(friends, demo);
-  const remote = useServerConversations(!demo, friends, visible, socket);
+  const remote = useServerConversations(!demo, friends, visible, socket, nicknames);
   return demo ? local : remote;
 }
 

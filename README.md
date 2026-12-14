@@ -137,9 +137,10 @@ Mã PIN của hội thoại bị khoá giữa `minhanh` và `hoangnam`: `1234`.
 | `dinhkhoa`   | Vũ Đình Khoa     | Đã vô hiệu (`deactivated`)   | Tài khoản tự vô hiệu hoá; đăng nhập lại để kích hoạt            |
 
 Dữ liệu hội thoại: 3 chat 1-1 (`minhanh`–`quocbao` có ảnh, tin thu hồi, cuộc gọi video 03:15 có chia sẻ màn hình, cuộc gọi nhỡ;
-`minhanh`–`hoangnam` khoá PIN; `minhanh`–`tuankiet` có cuộc gọi bị từ chối), nhóm **"BTL Web 36"** (40 tin nhắn thảo luận tự nhiên để thử phân trang, file `.pdf`/`.zip`, tin của "Người dùng đã xóa") và nhóm **"Nhóm Web"**. OTP mẫu trong `email_outbox`: `482913`.
+`minhanh`–`hoangnam` khoá PIN; `minhanh`–`tuankiet` có cuộc gọi bị từ chối), nhóm **"BTL Web 36"** (40 tin nhắn thảo luận tự nhiên để thử phân trang, file `.pdf`/`.zip`, tin của "Người dùng đã xóa") và nhóm **"Nhóm Web"**. Trong **"BTL Web 36"** có sẵn tin đã ghim, cảm xúc và tin trả lời để demo các tính năng này.
+Hồ sơ mẫu có giới tính, ngày sinh (và số điện thoại với `minhanh`, `quocbao`). OTP mẫu trong `email_outbox`: `482913`.
 
-> Kịch bản demo chi tiết từng bước: xem phụ lục trong `Docs/TestCases.md`.
+> Kịch bản demo chi tiết từng bước: xem phụ lục trong `doc/TestCases.md`.
 
 ## 5. Cấu trúc thư mục
 
@@ -162,11 +163,13 @@ Dữ liệu hội thoại: 3 chat 1-1 (`minhanh`–`quocbao` có ảnh, tin thu 
 │   │   ├── services/               # Nghiệp vụ + truy vấn SQL
 │   │   ├── realtime/               # Sự kiện WebSocket theo asyncapi.yaml (chat, typing, unlock, call)
 │   │   ├── middleware/, lib/       # Xác thực, PIN unlock, lỗi, validate, mail, upload
-│   └── tests/                      # Smoke test từng chặng (stage1..7)
-└── frontend/                       # React 19 + Vite + Tailwind 4 (khung)
+│   └── tests/                      # Smoke test từng chặng (stage1..8)
+└── frontend/                       # React 19 + Vite + Tailwind 4
     ├── nginx.conf                  # Reverse proxy cho bản prod
-    └── src/{main.jsx,App.jsx,index.css}
-        └── lib/{api,socket}.js
+    └── src/
+        ├── app/                    # App, định tuyến, ngôn ngữ
+        ├── features/               # auth, conversations, friends, calls, profile, settings, admin, landing
+        └── lib/                    # api.js, socket.js, session.js (gọi REST / WebSocket)
 ```
 
 ## 6. Chế độ phát triển (hot-reload)
@@ -321,9 +324,13 @@ trên màn hình theo yêu cầu demo). Khi công khai ra Internet hãy đổi s
 `doc/[S-Call] asyncapi.yaml`.
 
 - Xác thực JWT (access 15 phút + refresh xoay vòng), OTP quên mật khẩu, cảnh báo Super Admin đăng nhập qua email.
-- Bạn bè, chặn, hội thoại 1-1 / nhóm, khoá PIN, tin nhắn (thu hồi, đã đọc, tìm kiếm), tệp đính kèm qua MinIO.
+- Hồ sơ (giới tính, ngày sinh, số điện thoại chỉ chủ tài khoản thấy), bạn bè, biệt danh, chặn.
+- Hội thoại 1-1 / nhóm (quyền thành viên: đổi thông tin nhóm, ghim tin, gửi tin), khoá PIN, cài đặt riêng của từng người
+  (ghim, lưu trữ, tắt thông báo, xoá lịch sử).
+- Tin nhắn: thu hồi, đã đọc, trả lời, chuyển tiếp, cảm xúc, ghim tin, xoá phía tôi, tìm trong hội thoại và tìm toàn cục;
+  tệp đính kèm qua MinIO.
 - Cuộc gọi WebRTC: signaling qua `/ws`, `GET /calls/ice-servers` cấp ICE (coturn / Metered / chỉ STUN).
-- API quản trị `/admin/*`: thống kê, khoá / mở khoá / xoá người dùng, quản lý Admin, audit log.
+- API quản trị `/admin/*`: thống kê, tìm / lọc theo ngày tạo / sắp theo tên gọi, khoá / mở khoá / xoá người dùng, quản lý Admin, audit log.
 - Job nền (`src/jobs.js`): gửi lại mail lỗi (2 phút/lần, tối đa 3 lần), dọn session / OTP hết hạn và tệp mồ côi (mỗi giờ).
 - Tắt server (`docker compose stop`, Ctrl+C): dừng job, kết thúc cuộc gọi đang diễn ra (gửi `call.ended`), đóng WebSocket,
   ghi `last_seen_at`, đóng CSDL (tối đa 10 giây). Backend tắt đột ngột thì lần khởi động sau tự đóng các cuộc gọi còn treo.
@@ -344,12 +351,18 @@ $env:BASE_URL="http://localhost:8080"; node tests/stage6.smoke.mjs   # đi qua n
 | `GRACE_SECONDS`, `EXPECT_TURN=1` | stage6: thời gian chờ kết nối lại của server; bắt buộc có TURN trong ICE   |
 | `SUPER=1`     | stage7: chạy thêm phần Super Admin. Đăng nhập `superadmin` gửi mail cảnh báo, chỉ dùng với `MAIL_MODE=dev` |
 
+stage8 kiểm tra các tính năng mở rộng (hồ sơ, biệt danh, cài đặt hội thoại, trả lời / chuyển tiếp, cảm xúc, ghim tin,
+quyền nhóm, xoá phía tôi, xoá lịch sử, tìm kiếm toàn cục, lọc Admin).
+
 Test tạo tài khoản `tester_*` mới, không sửa dữ liệu mẫu (trừ hội thoại / tin nhắn thử). Các route đăng nhập giới hạn
 10 lần/phút/IP, nên chạy hai test liên tiếp qua tên miền công khai cần cách nhau khoảng 1 phút.
 
-**Frontend** (`frontend/`) – đã có: Vite + React 19 + Tailwind 4, layout responsive (2 cột desktop / 1 cột mobile), `lib/api.js`
-(gọi `/api/v1`), `lib/socket.js` (luồng lấy ws-ticket rồi mở WebSocket). Dùng đường dẫn tương đối (`/api/v1`, `/ws`) để chạy được
-cả ở localhost lẫn sau Cloudflare Tunnel.
+**Frontend** (`frontend/`) – Vite + React 19 + Tailwind 4, layout responsive (2 cột desktop / 1 cột mobile), giao diện tiếng Việt /
+tiếng Anh. Mọi dữ liệu nghiệp vụ lấy từ API qua `lib/api.js` (gọi `/api/v1`) và `lib/socket.js` (lấy ws-ticket rồi mở WebSocket);
+trình duyệt chỉ lưu tuỳ chọn giao diện (ngôn ngữ, sáng / tối, cỡ chữ, tìm kiếm gần đây). Dùng đường dẫn tương đối (`/api/v1`, `/ws`)
+để chạy được cả ở localhost lẫn sau Cloudflare Tunnel.
 
 **Tài liệu liên quan:** `doc/[S-Call] Product Requirements Document.pdf`, `doc/[S-Call] Entity Relationship Diagram.pdf`,
 `doc/[S-Call] Sequence Diagram.pdf`, `doc/TestCases.md`.
+
+**Ngoài dự án:** Khi triển khai cho nhiều người sử dụng, cần xóa `001_SeedData.sql` và thêm file `001_SuperAdmin.sql` chứa thông tin tài khoản SuperAdmin có mật khẩu đã HASH trước khi Deploy.

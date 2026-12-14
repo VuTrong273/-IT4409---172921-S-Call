@@ -84,6 +84,11 @@ export function MessageReaction({ message, onAction, touchOpen }) {
   const pickerRef = useRef(null);
   const optionsRef = useRef(null);
   const reaction = reactions.find(([emoji]) => emoji === message.reaction);
+  // Cảm xúc của mọi người (server gộp theo emoji); bản demo chỉ có cảm xúc của mình
+  const summary = message.reactions ?? (message.reaction ? [{ emoji: message.reaction, userIds: [null] }] : []);
+  const total = summary.reduce((count, { userIds }) => count + userIds.length, 0);
+  const summaryLabel = summary.map(({ emoji, userIds }) => `${emoji} ${userIds.length}`).join(' · ');
+  const actionLabel = reaction ? t("Gỡ cảm xúc {#}", t(reaction[1])) : t("Thích");
 
   function positionReactions() {
     const picker = pickerRef.current;
@@ -102,9 +107,12 @@ export function MessageReaction({ message, onAction, touchOpen }) {
   useEffect(() => { if (touchOpen) positionReactions(); }, [touchOpen]);
 
   return <div ref={pickerRef} className="chat-reaction-picker" onPointerEnter={positionReactions} onFocus={positionReactions}>
-      <button type="button" className="chat-message-action chat-reaction-trigger" aria-pressed={Boolean(reaction)}
-        aria-label={reaction ? t("Gỡ cảm xúc {#}", t(reaction[1])) : t("Thích")} title={reaction ? t("Gỡ cảm xúc {#}", t(reaction[1])) : t("Thích")}
-        onClick={() => onAction('reaction', message, reaction?.[0] ?? '👍')}>{reaction ? reaction[0] : <ActionIcon name="thumbsUp" />}</button>
+      <button type="button" className={`chat-message-action chat-reaction-trigger ${total ? 'has-reactions' : ''}`} aria-pressed={Boolean(reaction)}
+        aria-label={total ? `${actionLabel} (${summaryLabel})` : actionLabel} title={total ? `${summaryLabel}\n${actionLabel}` : actionLabel}
+        onClick={() => onAction('reaction', message, reaction?.[0] ?? '👍')}>
+        {total ? <>{summary.slice(0, 3).map(({ emoji }) => <span key={emoji} aria-hidden="true">{emoji}</span>)}
+          {total > 1 && <small aria-hidden="true">{total}</small>}</> : <ActionIcon name="thumbsUp" />}
+      </button>
       <div ref={optionsRef} className="chat-reaction-options" role="group" aria-label={t("Chọn cảm xúc")}>
         {reactions.map(([emoji, label]) => <button key={emoji} type="button" aria-label={t(label)} title={t(label)}
           aria-pressed={message.reaction === emoji} onClick={() => onAction('reaction', message, emoji)}>{emoji}</button>)}

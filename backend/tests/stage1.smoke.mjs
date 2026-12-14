@@ -75,7 +75,7 @@ section('Hồ sơ (AUTH-12..14)');
   check('PUT avatar PNG -> 200 avatarUrl mới', up.status === 200 && /\/avatars\/users\/.+\.png$/.test(up.data.avatarUrl ?? ''), up.data);
   if (up.data?.avatarUrl) {
     const key = up.data.avatarUrl.split('/avatars/')[1];
-    const obj = await fetch(`http://localhost:9000/avatars/${key}`);
+    const obj = await fetch(`${process.env.MINIO_URL ?? 'http://localhost:9000'}/avatars/${key}`);
     check('Object có trong bucket avatars (đọc công khai)', obj.status === 200 && obj.headers.get('content-type') === 'image/png', obj.status);
   }
   const fake = new FormData();

@@ -18,13 +18,19 @@ function matchPerson(person, query) {
   return person.nickname?.toLocaleLowerCase().includes(query) || matchFriend(person, query);
 }
 
-export default function SidebarSearchResults({ query, category, people, contacts, recentIds, historyFor, onOpen, searchContacts, searchConversations, searchRevisions }) {
+const messageKinds = { all: undefined, messages: 'text', files: 'file' };
+
+export default function SidebarSearchResults({ query, category, people, contacts, recentIds, historyFor, onOpen, searchContacts, searchConversations, searchMessages, searchRevisions }) {
   const usernameQuery = query.replace(/^@(?=.)/, '');
   const showsContacts = category === 'all' || category === 'contacts';
+  const showsMessages = category in messageKinds;
   const remoteContacts = useLiveSearch(searchContacts && showsContacts ? 'contacts' : null, usernameQuery, searchContacts, searchRevisions?.contacts);
   const remoteConversations = useLiveSearch(searchConversations && category === 'all' ? 'conversations' : null, usernameQuery, searchConversations, searchRevisions?.conversations);
-  const pending = remoteContacts.pending || remoteConversations.pending;
-  const error = remoteContacts.error || remoteConversations.error;
+  // Server tìm trong mọi hội thoại (kể cả tin chưa tải về); bản demo chỉ lọc lịch sử đã có
+  const remoteMessages = useLiveSearch(searchMessages && showsMessages ? `messages:${category}` : null, query,
+    (value, signal) => searchMessages(value, signal, messageKinds[category]), searchRevisions?.conversations);
+  const pending = remoteContacts.pending || remoteConversations.pending || remoteMessages.pending;
+  const error = remoteContacts.error || remoteConversations.error || remoteMessages.error;
   const directory = new Map(contacts.map((person) => [person.id, person]));
   for (const person of people) {
     directory.set(person.id, { ...directory.get(person.id), ...person });
@@ -64,7 +70,13 @@ export default function SidebarSearchResults({ query, category, people, contacts
       results[person.type === 'group' ? 'groups' : 'contacts'].push(person);
     }
   }
-  if (category === 'all' || category === 'messages' || category === 'files') {
+  if (showsMessages && searchMessages) {
+    const conversations = new Map(people.map((person) => [person.id, person]));
+    for (const { conversationId, message } of remoteMessages.items) {
+      const conversation = conversations.get(conversationId);
+      if (conversation) results[message.kind === 'file' || message.kind === 'image' ? 'files' : 'messages'].push({ conversation, message });
+    }
+  } else if (showsMessages) {
     for (const conversation of people) {
       for (const message of historyFor(conversation.id).toReversed()) {
         if (message.recalled || message.kind === 'call') continue;

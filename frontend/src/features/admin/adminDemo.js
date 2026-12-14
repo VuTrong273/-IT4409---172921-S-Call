@@ -68,8 +68,18 @@ export function createDemoAdminApi(actor) {
       const keyword = filters.q?.toLocaleLowerCase().trim();
       const items = users.filter((user) => user.role === filters.role &&
         (!filters.status || user.status === filters.status) &&
+        (!filters.from || user.createdAt >= filters.from) && (!filters.to || user.createdAt <= filters.to) &&
         (!keyword || [user.displayName, user.username, user.email].some((value) => value.toLocaleLowerCase().includes(keyword))));
-      items.sort(filters.sort === 'username' ? (a, b) => a.username.localeCompare(b.username) : (a, b) => b.createdAt.localeCompare(a.createdAt));
+      // Giống API: givenName = từ cuối của tên hiển thị, so theo thứ tự chữ cái tiếng Việt
+      const collator = new Intl.Collator('vi');
+      const givenName = (user) => user.displayName.trim().split(/\s+/).at(-1);
+      const byGivenName = (a, b) => collator.compare(givenName(a), givenName(b)) || collator.compare(a.displayName, b.displayName) || a.username.localeCompare(b.username);
+      const sorts = {
+        username: (a, b) => a.username.localeCompare(b.username),
+        givenName: byGivenName,
+        '-givenName': (a, b) => byGivenName(b, a),
+      };
+      items.sort(sorts[filters.sort] ?? ((a, b) => b.createdAt.localeCompare(a.createdAt)));
       return paginate(items, filters);
     },
     async user(id) { return users.find((user) => user.id === id); },

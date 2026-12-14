@@ -59,6 +59,9 @@ CREATE TABLE users (
     username            citext        NOT NULL,
     display_name        varchar(100)  NOT NULL,
     bio                 varchar(255),
+    gender              varchar(10),                                           -- male | female | other
+    date_of_birth       date,
+    phone_number        varchar(20),                                           -- chỉ chủ tài khoản thấy
     password_hash       text          NOT NULL,                                -- bcrypt
     avatar_object_key   text,                                                  -- object key trong bucket `avatars` (MinIO)
     role                user_role     NOT NULL DEFAULT 'user',
@@ -79,6 +82,9 @@ CREATE TABLE users (
     CONSTRAINT chk_users_email_format    CHECK (email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
     CONSTRAINT chk_users_username_format CHECK (status = 'deleted' OR username ~ '^[A-Za-z0-9_.]{3,30}$'),
     CONSTRAINT chk_users_display_name    CHECK (length(btrim(display_name)) >= 1),
+    CONSTRAINT chk_users_gender          CHECK (gender IN ('male', 'female', 'other')),
+    CONSTRAINT chk_users_date_of_birth   CHECK (date_of_birth >= DATE '1900-01-01'),
+    CONSTRAINT chk_users_phone_number    CHECK (phone_number ~ '^\+?[0-9]{8,15}$'),
     CONSTRAINT chk_users_banned_fields   CHECK (status <> 'banned' OR banned_at IS NOT NULL),
     CONSTRAINT chk_users_deleted_fields  CHECK (status <> 'deleted' OR deleted_at IS NOT NULL)
 );
@@ -215,6 +221,19 @@ CREATE TABLE user_blocks (
 );
 CREATE INDEX idx_user_blocks_blocked ON user_blocks (blocked_id, blocker_id);
 
+-- 4.4 user_nicknames --------------------------------------------------
+-- Biệt danh riêng tư: chỉ người đặt (owner) thấy, áp dụng mọi nơi hiển thị target.
+CREATE TABLE user_nicknames (
+    owner_id    uuid         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_id   uuid         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nickname    varchar(100) NOT NULL,
+    updated_at  timestamptz  NOT NULL DEFAULT now(),
+
+    PRIMARY KEY (owner_id, target_id),
+    CONSTRAINT chk_user_nicknames_not_self CHECK (owner_id <> target_id),
+    CONSTRAINT chk_user_nicknames_value    CHECK (length(btrim(nickname)) >= 1)
+);
+
 -- =====================================================================
 -- 5. HỘI THOẠI
 -- =====================================================================
@@ -223,12 +242,16 @@ CREATE INDEX idx_user_blocks_blocked ON user_blocks (blocked_id, blocker_id);
 -- type='direct': chat 1-1, `direct_key` = '<uuid nhỏ>:<uuid lớn>' đảm bảo mỗi cặp chỉ có 1 hội thoại.
 -- type='group' : nhóm chat, bắt buộc có `name`.
 -- last_message_id được duy trì bởi trigger trên bảng messages (FK thêm ở cuối file).
+-- members_can_* : quyền của thành viên thường trong nhóm (Trưởng nhóm luôn có đủ quyền).
 CREATE TABLE conversations (
     id                 uuid              PRIMARY KEY DEFAULT gen_random_uuid(),
     type               conversation_type NOT NULL,
     name               varchar(100),
     avatar_object_key  text,                                     -- bucket `avatars`
     direct_key         varchar(73),
+    members_can_edit_info     boolean    NOT NULL DEFAULT false, -- đổi tên, ảnh nhóm
+    members_can_pin_messages  boolean    NOT NULL DEFAULT false, -- ghim / bỏ ghim tin nhắn
+    members_can_send_messages boolean    NOT NULL DEFAULT true,  -- gửi tin nhắn
     created_by         uuid              REFERENCES users(id) ON DELETE SET NULL,
     last_message_id    bigint,
     last_message_at    timestamptz,
@@ -253,6 +276,8 @@ CREATE TRIGGER trg_conversations_updated_at BEFORE UPDATE ON conversations
 --  * Thành viên chỉ xem được tin nhắn có created_at >= joined_at.
 --  * PIN 4 chữ số lưu bcrypt, sai 5 lần thì khóa tạm (pin_locked_until) vì không gian PIN rất nhỏ.
 --  * "Đã xem" = last_read_message_id của thành viên khác >= messages.id.
+--  * Cài đặt riêng của từng người: ghim / lưu trữ hội thoại, tắt thông báo (muted_until = 'infinity'
+--    là tắt đến khi bật lại), xóa lịch sử phía mình (ẩn mọi tin có id <= cleared_message_id).
 CREATE TABLE conversation_members (
     conversation_id      uuid        NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     user_id              uuid        NOT NULL REFERENCES users(id)         ON DELETE CASCADE,
@@ -266,6 +291,10 @@ CREATE TABLE conversation_members (
     pin_set_at           timestamptz,
     pin_failed_attempts  smallint    NOT NULL DEFAULT 0,
     pin_locked_until     timestamptz,
+    pinned_at            timestamptz,
+    archived_at          timestamptz,
+    muted_until          timestamptz,
+    cleared_message_id   bigint,
 
     PRIMARY KEY (conversation_id, user_id),
     CONSTRAINT chk_members_pin_attempts CHECK (pin_failed_attempts >= 0),
@@ -332,23 +361,30 @@ CREATE UNIQUE INDEX uq_calls_one_active_per_conversation
 --                   nội dung "Cuộc gọi video - 03:15" do client dựng từ calls.
 --  * Thu hồi: recalled_at != NULL, content = NULL, attachments bị đánh dấu deleted_at.
 --  * client_message_id: UUID do client sinh để chống gửi trùng khi mạng chập chờn (idempotency).
+--  * reply_to_message_id: tin được trả lời (cùng hội thoại); forwarded: tin chuyển tiếp từ nơi khác.
+--  * pinned_at / pinned_by: tin được ghim chung cho cả hội thoại; thu hồi thì bỏ ghim.
 CREATE TABLE messages (
-    id                bigint       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    conversation_id   uuid         NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    sender_id         uuid         REFERENCES users(id) ON DELETE SET NULL,
-    type              message_type NOT NULL,
-    content           text,
-    call_id           uuid         REFERENCES calls(id) ON DELETE SET NULL,
-    client_message_id uuid,
-    recalled_at       timestamptz,
-    created_at        timestamptz  NOT NULL DEFAULT now(),
+    id                  bigint       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    conversation_id     uuid         NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    sender_id           uuid         REFERENCES users(id) ON DELETE SET NULL,
+    type                message_type NOT NULL,
+    content             text,
+    call_id             uuid         REFERENCES calls(id) ON DELETE SET NULL,
+    client_message_id   uuid,
+    reply_to_message_id bigint       REFERENCES messages(id) ON DELETE SET NULL,
+    forwarded           boolean      NOT NULL DEFAULT false,
+    pinned_at           timestamptz,
+    pinned_by           uuid         REFERENCES users(id) ON DELETE SET NULL,
+    recalled_at         timestamptz,
+    created_at          timestamptz  NOT NULL DEFAULT now(),
 
     CONSTRAINT chk_messages_content_len CHECK (content IS NULL OR length(content) <= 5000),
     CONSTRAINT chk_messages_text_content CHECK (
         type <> 'text' OR recalled_at IS NOT NULL OR length(btrim(coalesce(content, ''))) > 0
     ),
     CONSTRAINT chk_messages_call_ref CHECK ((type = 'call') = (call_id IS NOT NULL)),
-    CONSTRAINT chk_messages_recalled_empty CHECK (recalled_at IS NULL OR content IS NULL)
+    CONSTRAINT chk_messages_recalled_empty CHECK (recalled_at IS NULL OR content IS NULL),
+    CONSTRAINT chk_messages_recalled_unpinned CHECK (recalled_at IS NULL OR pinned_at IS NULL)
 );
 -- (1) Tải 20 tin gần nhất và cuộn lên tải tiếp: WHERE conversation_id=? AND id < ? ORDER BY id DESC LIMIT 20
 CREATE INDEX idx_messages_conv_id ON messages (conversation_id, id DESC);
@@ -362,6 +398,10 @@ CREATE UNIQUE INDEX uq_messages_client_id ON messages (conversation_id, sender_i
 CREATE INDEX idx_messages_sender ON messages (sender_id, created_at DESC);
 -- (5) Gắn tin nhắn hệ thống với cuộc gọi (mỗi cuộc gọi tối đa 1 tin nhắn hệ thống)
 CREATE UNIQUE INDEX uq_messages_call ON messages (call_id) WHERE call_id IS NOT NULL;
+-- (6) Danh sách tin đã ghim của hội thoại
+CREATE INDEX idx_messages_pinned ON messages (conversation_id, pinned_at DESC) WHERE pinned_at IS NOT NULL;
+-- (7) Tin trả lời một tin khác (ON DELETE SET NULL cần index để xóa nhanh)
+CREATE INDEX idx_messages_reply_to ON messages (reply_to_message_id) WHERE reply_to_message_id IS NOT NULL;
 
 -- Duy trì tóm tắt tin nhắn cuối của hội thoại để vẽ danh sách chat nhanh
 CREATE OR REPLACE FUNCTION trg_messages_after_insert() RETURNS trigger AS $$
@@ -413,6 +453,31 @@ CREATE INDEX idx_attachments_message      ON attachments (message_id) WHERE mess
 CREATE INDEX idx_attachments_conv_kind    ON attachments (conversation_id, kind, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX idx_attachments_uploader     ON attachments (uploader_id, created_at DESC);
 CREATE INDEX idx_attachments_orphans      ON attachments (created_at) WHERE message_id IS NULL AND deleted_at IS NULL;
+-- Tìm tệp theo tên trên mọi hội thoại
+CREATE INDEX idx_attachments_name_trgm    ON attachments USING gin (original_name gin_trgm_ops)
+    WHERE message_id IS NOT NULL AND deleted_at IS NULL;
+
+-- 7.3 message_reactions -----------------------------------------------
+-- Mỗi người tối đa một cảm xúc cho một tin nhắn (chọn cảm xúc khác thì thay thế).
+CREATE TABLE message_reactions (
+    message_id  bigint      NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id     uuid        NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+    emoji       varchar(16) NOT NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+
+    PRIMARY KEY (message_id, user_id)
+);
+
+-- 7.4 hidden_messages -------------------------------------------------
+-- "Xóa ở phía tôi": tin vẫn còn với người khác, chỉ ẩn với user_id.
+CREATE TABLE hidden_messages (
+    user_id     uuid        NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+    message_id  bigint      NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+
+    PRIMARY KEY (user_id, message_id)
+);
+CREATE INDEX idx_hidden_messages_message ON hidden_messages (message_id);
 
 -- =====================================================================
 -- 8. QUẢN TRỊ
