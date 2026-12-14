@@ -50,10 +50,6 @@ export default function useProfile() {
       await api('/users/me/avatar', { method: 'DELETE' });
       applyProfile({ avatarUrl: null });
     }
-    const personal = {};
-    if (next.gender !== profile.gender) personal.gender = next.gender;
-    if (next.dateOfBirth !== profile.dateOfBirth) personal.dateOfBirth = next.dateOfBirth;
-    if (Object.keys(personal).length) applyProfile(personal);
   }
 
   return { profile, saveProfile };
