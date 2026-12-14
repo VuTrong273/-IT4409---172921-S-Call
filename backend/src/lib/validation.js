@@ -6,6 +6,8 @@ export const USERNAME_RE = /^[A-Za-z0-9_.]{3,30}$/;
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const OTP_RE = /^\d{6}$/;
 export const PIN_RE = /^\d{4}$/;
+export const PHONE_RE = /^\+?[0-9]{8,15}$/;
+export const GENDERS = ['male', 'female', 'other'];
 
 export const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
 
@@ -63,6 +65,39 @@ export function createValidator() {
       }
       if (Buffer.byteLength(value, 'utf8') > 72) return fail(field, 'Mật khẩu quá dài (tối đa 72 byte)');
       return value;
+    },
+
+    /** Trường tùy chọn: undefined = không đổi, null hoặc '' = xóa. */
+    optional(value, read) {
+      if (value === undefined) return undefined;
+      if (value === null || value === '') return null;
+      return read(value);
+    },
+
+    gender(value, field = 'gender') {
+      return this.optional(value, (v) => (GENDERS.includes(v) ? v : fail(field, 'Giới tính phải là male, female hoặc other')));
+    },
+
+    /** Ngày sinh YYYY-MM-DD, từ 1900-01-01 tới hôm nay (theo múi giờ sớm nhất UTC+14). */
+    dateOfBirth(value, field = 'dateOfBirth') {
+      return this.optional(value, (v) => {
+        const date = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
+        if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== v) {
+          return fail(field, 'Ngày sinh phải có dạng YYYY-MM-DD');
+        }
+        const latest = new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
+        if (v < '1900-01-01' || v > latest) return fail(field, 'Ngày sinh phải từ 01/01/1900 tới hôm nay');
+        return v;
+      });
+    },
+
+    /** Số điện thoại 8–15 chữ số, có thể bắt đầu bằng +; bỏ qua dấu cách, chấm, gạch ngang, ngoặc. */
+    phoneNumber(value, field = 'phoneNumber') {
+      return this.optional(value, (v) => {
+        const phone = typeof v === 'string' ? v.replace(/[\s.()-]/g, '') : '';
+        if (phone === '') return null;
+        return PHONE_RE.test(phone) ? phone : fail(field, 'Số điện thoại cần 8–15 chữ số, có thể bắt đầu bằng +');
+      });
     },
 
     /** Mật khẩu hiện tại (chỉ cần có, không kiểm tra độ mạnh). */

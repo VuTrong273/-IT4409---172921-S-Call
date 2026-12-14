@@ -97,6 +97,9 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | AUTH-22 | Đăng nhập lại để kích hoạt | `dinhkhoa` đang `deactivated` (hoặc `tester01` từ AUTH-21) | Đăng nhập lại bằng đúng mật khẩu (`Scall@2026`) | Tài khoản trở lại `active`, đăng nhập thành công, tìm kiếm thấy lại | Đ | P1 | `POST /auth/login` | |
 | AUTH-23 | Truy cập API không token | – | Gọi `GET /api/v1/users/me` không có header `Authorization` | `401` | S | P1 | `GET /users/me` | |
 | AUTH-24 | Token giả/sai chữ ký | – | Gọi API với JWT bị sửa một ký tự | `401`, không truy cập được dữ liệu | S | P1 | mọi endpoint bảo vệ | |
+| AUTH-25 | Giới tính, ngày sinh, số điện thoại | Đăng nhập `minhanh` (seed: Nữ, 12/03/2004, `0912345678`) | Mở Hồ sơ; đổi Giới tính, Ngày sinh, nhập SĐT `0987 654 321`; lưu, tải lại trang | Giá trị mới được lưu; SĐT lưu dạng chuẩn hoá `0987654321` | Đ | P2 | `PATCH /users/me` | |
+| AUTH-26 | Hồ sơ – giá trị không hợp lệ | Đăng nhập | Ngày sinh không tồn tại (30/02) hoặc trong tương lai; SĐT `12ab` hoặc ít hơn 8 chữ số | Báo lỗi tại trường tương ứng (`400`), không lưu | S | P2 | `PATCH /users/me` | |
+| AUTH-27 | Số điện thoại chỉ chủ tài khoản thấy | `minhanh` đã có SĐT | `quocbao` mở hồ sơ `minhanh` | Thấy Giới tính, Ngày sinh; **không** thấy SĐT (`GET /users/{id}` không có `phoneNumber`) | S | P2 | `GET /users/{id}` | |
 
 ### 3.2 Tìm kiếm và kết bạn (Tính năng 2)
 
@@ -117,6 +120,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | FRD-13 | Chặn người dùng | `minhanh` và `tuankiet` là bạn | `minhanh` chặn `tuankiet` | Đồng thời huỷ kết bạn; `tuankiet` không nhắn/gọi được cho `minhanh`, không tìm thấy `minhanh` | Đ | P1 | `PUT /blocks/{userId}` | |
 | FRD-14 | Người bị chặn gửi tin/gọi | Đã chặn (FRD-13) | `tuankiet` thử gửi tin nhắn và gọi cho `minhanh` | Bị từ chối (lỗi/ack lỗi), `minhanh` không nhận được tin hay cuộc gọi | S | P1 | WS `message.send`, `call.invite` | |
 | FRD-15 | Danh sách chặn và bỏ chặn | `minhanh` đã chặn `vantoan99` (seed) | Mở Danh sách chặn, thấy `vantoan99`, bấm Bỏ chặn | `vantoan99` biến khỏi danh sách; hai bên tìm thấy nhau trở lại (chưa là bạn) | Đ | P1 | `GET /blocks`, `DELETE /blocks/{userId}` | |
+| FRD-16 | Đặt biệt danh | `minhanh` và `quocbao` là bạn | `minhanh` đặt biệt danh "Bảo lớp trưởng" cho `quocbao`; mở thêm tab thứ hai của `minhanh` | Biệt danh hiện ở danh sách bạn, danh sách hội thoại và khung chat; tab thứ hai cập nhật ngay (`user.nickname.updated`); tải lại trang vẫn còn | Đ | P3 | `PUT /users/{id}/nickname`, WS `user.nickname.updated` | |
+| FRD-17 | Biệt danh chỉ người đặt thấy, xoá biệt danh | Đã làm FRD-16 | `quocbao` xem tên của chính mình ở máy khác; `minhanh` xoá biệt danh (để trống) | `quocbao` và người khác vẫn thấy tên thật; sau khi xoá, `minhanh` thấy lại "Trần Quốc Bảo" | S | P3 | `DELETE /users/{id}/nickname` | |
 
 ### 3.3 Trạng thái Online / Offline (Tính năng 3)
 
@@ -158,6 +163,17 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | MSG-22 | Không phải thành viên thì không đọc được tin | – | `giahuy` gọi `GET /conversations/{id}/messages` của hội thoại `minhanh`–`quocbao` | `403/404` | S | P1 | `GET …/messages` | |
 | MSG-23 | Tin của tài khoản đã xoá | Nhóm **BTL Web 36** (seed có tin *"để t tổng hợp lại tài liệu kiểm thử cho nhé"* của người dùng đã xoá) | `minhanh` mở nhóm **BTL Web 36** | Tin cũ hiển thị người gửi "Người dùng đã xóa", không lộ dữ liệu cá nhân | Đ | P2 | `GET …/messages` | |
 | MSG-24 | Gửi tin cho hội thoại khi không còn là thành viên | `tuankiet` đã bị xoá khỏi nhóm (MSG-13) | `tuankiet` gửi tin vào nhóm đó | Bị từ chối | S | P1 | WS `message.send` | |
+| MSG-25 | Ghim hội thoại | Đăng nhập `minhanh` ở 2 tab | Menu hội thoại `minhanh`–`tuankiet` → Ghim hội thoại | Hội thoại lên mục "Đã ghim" ở cả 2 tab; `tuankiet` không bị ảnh hưởng | Đ | P3 | `PATCH /conversations/{id}/preferences`, WS `conversation.preferences.updated` | |
+| MSG-26 | Lưu trữ hội thoại | Đăng nhập `minhanh` | Lưu trữ chat với `quocbao`; mở tab "Đã lưu trữ"; gửi một tin trong chat đó | Chat chuyển sang "Đã lưu trữ"; khi `minhanh` gửi tin, chat tự bỏ lưu trữ | Đ | P3 | `PATCH …/preferences` | |
+| MSG-27 | Tắt thông báo hội thoại | Đăng nhập `minhanh` | Tắt thông báo nhóm **BTL Web 36** trong 1 giờ; tắt chat khác "Đến khi bật lại"; bật lại | Biểu tượng chuông gạch hiển thị; sau khi bật lại thì biến mất; đăng nhập máy khác vẫn thấy trạng thái này | Đ | P3 | `PATCH …/preferences` | |
+| MSG-28 | Trả lời tin nhắn | `minhanh`, `quocbao` mở chat 1-1 (seed nhóm **BTL Web 36**: tin *"ok đã tải về xem r nhé…"* của `tuankiet` trả lời tin gửi PDF) | `minhanh` bấm Trả lời một tin của `quocbao` rồi gửi; bấm vào trích dẫn | Tin mới hiển thị trích dẫn ở cả hai bên; bấm trích dẫn nhảy tới tin gốc (tự tải thêm lịch sử nếu tin gốc cũ) | Đ | P2 | `POST …/messages` (`replyToMessageId`), WS `message.send` | |
+| MSG-29 | Chuyển tiếp tin nhắn | `minhanh` có tin văn bản và tệp | Chuyển tiếp một tin văn bản và một tệp PDF tới `hoangnam` | `hoangnam` nhận tin mới gắn nhãn "Tin nhắn chuyển tiếp", tệp tải được | Đ | P3 | `POST …/messages` (`forwarded`) | |
+| MSG-30 | Thả cảm xúc | `minhanh`, `quocbao` mở nhóm **BTL Web 36** (seed: tin gửi PDF có 2 👍, tin chốt việc có ❤️) | `minhanh` thả 😂 vào một tin, đổi sang ❤️, rồi gỡ | `quocbao` thấy cảm xúc và số lượng cập nhật realtime; mỗi người tối đa một cảm xúc trên một tin | Đ | P3 | `PUT/DELETE /messages/{id}/reaction`, WS `message.updated` | |
+| MSG-31 | Ghim tin nhắn | `minhanh` là Trưởng nhóm **BTL Web 36** (seed: đã ghim tin *"ê mn tập trung chốt nốt các đầu việc…"*) | Mở nhóm, xem thanh tin đã ghim; ghim thêm một tin, bỏ ghim một tin; bấm vào tin ghim | Thanh ghim hiển thị tin mới ghim trước, mọi thành viên thấy thay đổi; bấm vào nhảy tới tin (kể cả tin cũ chưa tải); thu hồi tin đã ghim thì tin tự bỏ ghim | Đ | P3 | `PUT/DELETE /messages/{id}/pin`, `GET …/pinned-messages` | |
+| MSG-32 | Quyền thành viên nhóm | `minhanh` là Trưởng nhóm **BTL Web 36**, `quocbao` là thành viên | (a) `quocbao` thử đổi tên nhóm, ghim tin; (b) `minhanh` bật "đổi thông tin nhóm", "ghim tin"; `quocbao` thử lại; (c) `minhanh` tắt "gửi tin nhắn" | (a) bị từ chối (`403`); (b) làm được; (c) ô nhập của `quocbao` báo "Chỉ trưởng nhóm được gửi tin nhắn", gửi qua API bị `403`; Trưởng nhóm vẫn gửi được | S | P2 | `PATCH /conversations/{id}` (`memberPermissions`) | |
+| MSG-33 | Xoá tin ở phía tôi | `minhanh`, `quocbao` mở chat 1-1 | `minhanh` chọn "Chỉ xoá ở phía bạn" một tin; thử Hoàn tác; xoá lại và chờ hết 8 giây; tải lại trang | Hoàn tác khôi phục tin; sau 8 giây tin biến mất vĩnh viễn ở phía `minhanh` (cả tab khác, WS `message.hidden`); `quocbao` vẫn thấy tin | Đ | P3 | `DELETE /messages/{id}` | |
+| MSG-34 | Xoá lịch sử trò chuyện | `minhanh` mở chat với `tuankiet` | Chi tiết hội thoại → Xoá lịch sử; chờ hết 8 giây; tải lại trang; `tuankiet` gửi tin mới | Khung chat của `minhanh` trống, không lộ lại sau khi tải lại; `tuankiet` vẫn thấy đủ lịch sử; tin mới sau đó hiện bình thường | Đ | P3 | `POST …/clear-history` | |
+| MSG-35 | Thành viên vào sau không thấy tin cũ | `minhanh` thêm `thutrang` vào **BTL Web 36** (MSG-12) | `thutrang` mở nhóm, xem các tin trả lời tin cũ và thanh ghim | Không thấy tin trước lúc vào nhóm, kể cả qua trích dẫn trả lời và danh sách ghim | S | P2 | `GET …/messages`, `GET …/pinned-messages` | |
 
 ### 3.5 Tìm kiếm và phân trang tin nhắn (Tính năng 5)
 
@@ -170,6 +186,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | SRC-05 | Tìm không có kết quả | – | Nhập `zzzxxxyyy` | Hiển thị trạng thái "Không có kết quả" | S | P2 | `GET …/messages/search` | |
 | SRC-06 | Từ khoá rỗng/chứa ký tự đặc biệt | – | Tìm chuỗi rỗng; tìm `%`, `_`, `'` | Rỗng bị chặn; ký tự đặc biệt được xử lý an toàn (không lỗi SQL/không trả tất cả) | S | P1 | `GET …/messages/search` | |
 | SRC-07 | Tìm không lộ tin đã thu hồi | Có tin đã thu hồi chứa từ khoá (ví dụ từ `"nhầm tab"` trong chat `minhanh`–`quocbao`) | Tìm từ khoá đó | Tin đã thu hồi không xuất hiện | S | P2 | `GET …/messages/search` | |
+| SRC-08 | Tìm kiếm toàn cục tin nhắn và tệp | Đăng nhập `minhanh` | Ô tìm kiếm ở danh sách hội thoại: nhập "báo cáo", xem tab Tin nhắn; nhập "source", xem tab File | Kết quả gồm tin ở mọi hội thoại (kể cả tin cũ chưa tải), mới → cũ; tab File tìm theo tên tệp (`bao-cao-tuan-5.pdf`, `source-code.zip`); bấm kết quả mở đúng hội thoại và nhảy tới tin | Đ | P2 | `GET /messages/search` | |
+| SRC-09 | Tìm kiếm toàn cục không lộ dữ liệu | `minhanh` có chat khoá PIN với `hoangnam`; đã xoá phía mình một tin (MSG-33) | Tìm từ khoá có trong chat `minhanh`–`hoangnam` và trong tin đã xoá | Không trả tin của hội thoại đã khoá PIN, tin đã xoá phía mình, tin đã thu hồi, tin trước lúc vào nhóm | S | P2 | `GET /messages/search` | |
 
 ### 3.6 Khoá cuộc trò chuyện bằng PIN (Tính năng 6)
 
@@ -238,6 +256,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | ADM-08 | User thường không vào được admin | Đăng nhập `minhanh` | Gọi `GET /admin/stats`, mở `/admin` | `403`, giao diện không hiển thị menu admin | S | P1 | mọi `/admin/*` | |
 | ADM-09 | Admin không khoá/xoá được Admin khác hoặc Super Admin | Đăng nhập `admin` | Khoá/xoá `superadmin` hoặc Admin khác (OpenAPI: ban/delete chỉ áp dụng cho role `user`) | Bị từ chối (`403`/`409`), tài khoản đích không đổi | S | P1 | `POST …/ban`, `DELETE …` | |
 | ADM-10 | Admin không tạo/xoá Admin | Đăng nhập `admin` | Gọi `POST /admin/admins` | `403` (chỉ Super Admin) | S | P1 | `POST /admin/admins` | |
+| ADM-11 | Lọc người dùng theo ngày tạo | Đăng nhập `admin`; đã có `tester01` tạo hôm nay | Chọn khoảng ngày tạo là hôm nay; chọn một khoảng trong quá khứ | Hôm nay: thấy `tester01`, không thấy tài khoản seed tạo trước đó; số trang và tổng số đúng theo bộ lọc | Đ | P3 | `GET /admin/users?from&to` | |
+| ADM-12 | Sắp xếp theo tên gọi | Đăng nhập `admin` | Chọn sắp xếp A–Z rồi Z–A | Sắp theo tên gọi (từ cuối của họ tên) theo thứ tự chữ cái tiếng Việt (ví dụ Anh → Bảo → Hà …, "Đ" đứng sau "D"); phân trang đúng | Đ | P3 | `GET /admin/users?sort=givenName` | |
 
 ### 3.10 Quản trị tài khoản Admin – Super Admin (Tính năng 10)
 
@@ -308,18 +328,18 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 
 | #  | Tính năng (PRD)                                            | Nhóm test case    | Số TC   |
 |----|------------------------------------------------------------|-------------------|---------|
-| 1  | Đăng ký, Đăng nhập và Hồ sơ                                | AUTH-01 … AUTH-24 | 24      |
-| 2  | Tìm kiếm và Kết bạn                                        | FRD-01 … FRD-15   | 15      |
+| 1  | Đăng ký, Đăng nhập và Hồ sơ                                | AUTH-01 … AUTH-27 | 27      |
+| 2  | Tìm kiếm và Kết bạn                                        | FRD-01 … FRD-17   | 17      |
 | 3  | Trạng thái Online/Offline                                  | PRS-01 … PRS-07   | 7       |
-| 4  | Nhắn tin 1-1 và Nhóm                                       | MSG-01 … MSG-24   | 24      |
-| 5  | Tìm kiếm và Phân trang tin nhắn                            | SRC-01 … SRC-07   | 7       |
+| 4  | Nhắn tin 1-1 và Nhóm                                       | MSG-01 … MSG-35   | 35      |
+| 5  | Tìm kiếm và Phân trang tin nhắn                            | SRC-01 … SRC-09   | 9       |
 | 6  | Bảo mật cuộc trò chuyện (PIN)                              | PIN-01 … PIN-11   | 11      |
 | 7  | Gọi thoại và Gọi video 1-1                                 | CALL-01 … CALL-18 | 18      |
 | 8  | Chia sẻ màn hình và Lịch sử cuộc gọi                       | HIS-01 … HIS-07   | 7       |
-| 9  | Quản trị hệ thống                                          | ADM-01 … ADM-10   | 10      |
+| 9  | Quản trị hệ thống                                          | ADM-01 … ADM-12   | 12      |
 | 10 | Quản trị tài khoản Admin                                   | SAD-01 … SAD-07   | 7       |
 | –  | Phi chức năng (hiệu năng, responsive, bảo mật, triển khai) | NFR-01 … NFR-27   | 27      |
-|    | **Tổng**                                                   |                   | **157** |
+|    | **Tổng**                                                   |                   | **177** |
 
 **Ghi chú đối chiếu PRD và OpenAPI (thống nhất trước khi kiểm thử):**
 
@@ -327,6 +347,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 - Bản triển khai chạy `APP_ENV=production`, `MAIL_MODE=smtp`: OTP và cảnh báo Super Admin gửi qua email thật; `GET /dev/emails` trả `404` và không có `debugOtp` (NFR-22).
 - Super Admin kế thừa mọi quyền Admin; `GET /admin/audit-logs` và `/admin/admins/*` chỉ dành cho Super Admin.
 - Chặn chỉ ngăn **tương tác** (gửi tin, gọi, tạo hội thoại mới): hai bên vẫn mở lại được hội thoại 1-1 cũ, xem lịch sử và tệp cũ.
+- Các tính năng mở rộng theo giao diện FE (ngoài PRD v1.1): giới tính / ngày sinh / SĐT, biệt danh, ghim / lưu trữ / tắt thông báo hội thoại, trả lời, chuyển tiếp, cảm xúc, ghim tin, xoá tin phía tôi, xoá lịch sử, quyền thành viên nhóm, tìm kiếm toàn cục, lọc / sắp xếp người dùng của Admin. Đều lưu trên server (đồng bộ giữa các thiết bị), test case gắn ưu tiên P2–P3.
+- Biệt danh, ghim / lưu trữ / tắt thông báo hội thoại, xoá tin phía tôi và xoá lịch sử là **cài đặt riêng** của từng người; cảm xúc và tin ghim thì mọi thành viên cùng thấy. Xoá phía tôi / xoá lịch sử chỉ ghi lên server sau 8 giây "Hoàn tác".
 - PRD ghi giới hạn file **20MB** (`MAX_UPLOAD_MB=20`). Nginx cho phép body tối đa 25MB (dư phần overhead multipart), nên backend phải là nơi chặn file > 20MB (MSG-19).
 
 ---
@@ -348,8 +370,8 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 | 3 | **Quên mật khẩu**: nhập `demo01`, lấy OTP trong hộp thư → đặt lại và đăng nhập. Tài khoản mẫu (`quocbao`) bị từ chối vì email không có thật | `demo01` | AUTH-17, AUTH-18 |
 | 4 | **Tìm & kết bạn**: tìm `giahuy` bằng email; `minhanh` gửi lời mời → `giahuy` nhận realtime và chấp nhận; `phuongthao` có sẵn lời mời tới `minhanh` → chấp nhận; **chặn** `vantoan99` đã có sẵn trong danh sách chặn, thử bỏ chặn | `minhanh`, `giahuy`, `phuongthao` | FRD-01, 05, 07, 15 |
 | 5 | **Online/Offline**: `quocbao` đóng tab → `minhanh` thấy chuyển offline + "Truy cập lần cuối"; mở lại → xanh | `minhanh`, `quocbao` | PRS-01, PRS-02 |
-| 6 | **Nhắn tin realtime**: gửi văn bản, emoji; hiển thị "Đang soạn tin…", "Đã xem"; **thu hồi** tin; gửi **ảnh** (`memechongheorach.png`) và file **PDF/ZIP** (`bao-cao-tuan-5.pdf`, `source-code.zip`), tải về | `minhanh`, `quocbao` | MSG-01, 04, 05, 07, 17, 18 |
-| 7 | **Tin chưa đọc & phân trang**: `minhanh` mở nhóm **BTL Web 36** (huy hiệu 2 chưa đọc), cuộn lên để tải thêm (20 tin/lần), **tìm kiếm** từ "báo cáo" | `minhanh` | MSG-06, SRC-01, 02, 04 |
+| 6 | **Nhắn tin realtime**: gửi văn bản, emoji; hiển thị "Đang soạn tin…", "Đã xem"; **thu hồi** tin; **trả lời** và **thả cảm xúc** (bên kia thấy ngay); gửi **ảnh** (`memechongheorach.png`) và file **PDF/ZIP** (`bao-cao-tuan-5.pdf`, `source-code.zip`), tải về | `minhanh`, `quocbao` | MSG-01, 04, 05, 07, 17, 18, 28, 30 |
+| 7 | **Tin chưa đọc & phân trang**: `minhanh` mở nhóm **BTL Web 36** (huy hiệu 2 chưa đọc), cuộn lên để tải thêm (20 tin/lần), xem **tin đã ghim**, **tìm kiếm** từ "báo cáo" trong nhóm và ở ô tìm kiếm chung (mọi hội thoại) | `minhanh` | MSG-06, 31, SRC-01, 02, 04, 08 |
 | 8 | **Nhóm chat**: tạo nhóm mới, thêm/xoá thành viên (Trưởng nhóm `minhanh`), `quocbao` là Trưởng nhóm **Nhóm Web** | `minhanh`, `quocbao` | MSG-09, 12, 13 |
 | 9 | **Khoá PIN**: `minhanh` mở chat với `hoangnam` → màn hình che mờ; nhập sai PIN (hiện số lần còn lại), nhập đúng `1234` để mở; (tuỳ chọn) nhập sai 5 lần để thấy khoá 5 phút | `minhanh` | PIN-03, 04, 06, 07 |
 | 10 | **Gọi video** từ `minhanh` tới `quocbao` (khác mạng nếu có): đổ chuông, Nghe máy, bật/tắt mic/camera, **chia sẻ màn hình**, kết thúc → tin hệ thống "Cuộc gọi video – mm:ss" | `minhanh`, `quocbao` | CALL-02, 03, 04, HIS-01, HIS-04, CALL-14 |
@@ -377,7 +399,7 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 
 | Tổng số TC | Pass | Fail | Chưa chạy | Tỷ lệ Pass |
 |------------|------|------|-----------|------------|
-| 157        |      |      |           |            |
+| 177        |      |      |           |            |
 
 **Danh sách lỗi phát hiện:**
 

@@ -49,7 +49,7 @@ info:
     Thành viên có thể đặt PIN 4 chữ số cho một cuộc trò chuyện (PIN là riêng của từng người).
     1. Hội thoại đã khóa có `isLocked = true` và `lastMessage = null` trong danh sách hội thoại.
     2. Client gọi `POST /conversations/{id}/pin/verify` → nhận `unlockToken` (JWT sống 15 phút, gắn với 1 hội thoại).
-    3. Các API đọc/gửi/thu hồi tin nhắn và tải tệp của hội thoại đó **bắt buộc** header
+    3. Các API đọc/gửi/thu hồi/thả cảm xúc/ghim/xóa tin nhắn, xóa lịch sử và tải tệp của hội thoại đó **bắt buộc** header
        `X-Conversation-Unlock-Token`, nếu thiếu/hết hạn → `423 CONVERSATION_LOCKED`.
     4. Nhập sai PIN 5 lần liên tiếp → khóa thử PIN 5 phút (`429 PIN_TEMPORARILY_LOCKED`). PIN được băm bcrypt.
 
@@ -90,15 +90,15 @@ tags:
   - name: Auth
     description: Đăng ký, đăng nhập, quên mật khẩu, làm mới token
   - name: Users
-    description: Hồ sơ cá nhân, tìm kiếm người dùng
+    description: Hồ sơ cá nhân, tìm kiếm người dùng, biệt danh
   - name: Friends
     description: Lời mời kết bạn, danh sách bạn bè (kèm trạng thái online)
   - name: Blocks
     description: Chặn / bỏ chặn người dùng
   - name: Conversations
-    description: Hội thoại 1-1 và nhóm, thành viên, mã PIN khóa trò chuyện
+    description: Hội thoại 1-1 và nhóm, thành viên, quyền nhóm, ghim / lưu trữ / tắt thông báo, mã PIN khóa trò chuyện
   - name: Messages
-    description: Lịch sử, gửi, tìm kiếm, thu hồi, đánh dấu đã xem
+    description: Lịch sử, gửi, trả lời, tìm kiếm, thu hồi, cảm xúc, ghim, xóa ở phía tôi, đánh dấu đã xem
   - name: Attachments
     description: Tải lên / tải xuống hình ảnh và tệp đính kèm
   - name: Calls
@@ -384,7 +384,12 @@ paths:
     patch:
       tags: [Users]
       operationId: updateMe
-      summary: Cập nhật họ tên hiển thị và giới thiệu ngắn
+      summary: Cập nhật hồ sơ (họ tên, giới thiệu, giới tính, ngày sinh, số điện thoại)
+      description: |
+        Chỉ gửi các trường cần đổi (ít nhất một trường). Với các trường tùy chọn, gửi `null` hoặc chuỗi rỗng để xóa.
+        * `dateOfBirth`: dạng `YYYY-MM-DD`, từ `1900-01-01` tới hôm nay.
+        * `phoneNumber`: 8-15 chữ số, có thể bắt đầu bằng `+`; dấu cách, chấm, gạch ngang, ngoặc được bỏ qua
+          (ví dụ `091 234 5678` được lưu thành `0912345678`). Chỉ chủ tài khoản thấy số điện thoại.
       requestBody:
         required: true
         content:
@@ -395,6 +400,9 @@ paths:
               properties:
                 displayName: { type: string, minLength: 1, maxLength: 100 }
                 bio: { type: string, maxLength: 255, nullable: true }
+                gender: { $ref: '#/components/schemas/Gender' }
+                dateOfBirth: { type: string, format: date, nullable: true, example: '2004-03-12' }
+                phoneNumber: { type: string, maxLength: 20, nullable: true, example: '0912345678' }
       responses:
         '200':
           description: Hồ sơ sau khi cập nhật
@@ -529,6 +537,78 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PublicUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/me/nicknames:
+    get:
+      tags: [Users]
+      operationId: listMyNicknames
+      summary: Danh sách biệt danh tôi đã đặt cho người khác
+      description: |
+        Biệt danh là **riêng tư**: chỉ người đặt thấy, client hiển thị thay cho họ tên ở mọi nơi
+        (danh sách bạn bè, hội thoại 1-1, tên người gửi trong nhóm). Không gồm tài khoản đã xóa.
+      responses:
+        '200':
+          description: Biệt danh, mới cập nhật trước
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Nickname' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/{userId}/nickname:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    put:
+      tags: [Users]
+      operationId: setNickname
+      summary: Đặt / đổi biệt danh cho một người dùng
+      description: |
+        Áp dụng cho mọi người dùng thường chưa bị xóa (không cần là bạn bè). Các kết nối khác của chính người
+        dùng nhận WS `user.nickname.updated`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname]
+              properties:
+                nickname: { type: string, minLength: 1, maxLength: 100, example: 'Bảo béo' }
+      responses:
+        '200':
+          description: Biệt danh đã lưu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, nickname]
+                properties:
+                  userId: { type: string, format: uuid }
+                  nickname: { type: string }
+        '400':
+          description: Dữ liệu không hợp lệ hoặc đặt biệt danh cho chính mình
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Users]
+      operationId: deleteNickname
+      summary: Xóa biệt danh (hiển thị lại họ tên)
+      responses:
+        '204': { description: Đã xóa (kể cả khi chưa từng đặt) }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -778,8 +858,10 @@ paths:
       operationId: listConversations
       summary: Danh sách hội thoại của tôi
       description: |
-        Sắp xếp theo tin nhắn mới nhất. Mỗi hội thoại có `unreadCount` và `lastMessage`.
+        Sắp xếp theo tin nhắn mới nhất mà người xem còn thấy. Mỗi hội thoại có `unreadCount` và `lastMessage`.
         Hội thoại đã khóa PIN: `isLocked = true`, `lastMessage = null`, `unreadCount` vẫn được trả.
+        Hội thoại đã lưu trữ (`archived = true`) vẫn có trong danh sách; client tách riêng mục "Lưu trữ" và
+        đưa hội thoại ghim (`pinned = true`) lên đầu.
       parameters:
         - name: type
           in: query
@@ -870,17 +952,32 @@ paths:
     patch:
       tags: [Conversations]
       operationId: updateGroup
-      summary: Đổi tên nhóm
-      description: Chỉ **Trưởng nhóm**. Áp dụng cho hội thoại `group`. Thành viên nhận `conversation.updated`.
+      summary: Đổi tên nhóm, quyền của thành viên
+      description: |
+        Áp dụng cho hội thoại `group` (hội thoại 1-1 → `400`). Gửi ít nhất một trường.
+        * `name`: **Trưởng nhóm**, hoặc thành viên khi nhóm bật `memberPermissions.editProfile`.
+        * `memberPermissions`: chỉ **Trưởng nhóm**; gửi các quyền cần đổi.
+
+        Thành viên nhận `conversation.updated`.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name]
+              minProperties: 1
               properties:
                 name: { type: string, minLength: 1, maxLength: 100 }
+                memberPermissions:
+                  type: object
+                  minProperties: 1
+                  description: Một phần của `GroupPermissions`
+                  properties:
+                    editProfile: { type: boolean }
+                    pinMessages: { type: boolean }
+                    sendMessages: { type: boolean }
+            example:
+              memberPermissions: { sendMessages: false }
       responses:
         '200':
           description: Hội thoại sau khi cập nhật
@@ -892,6 +989,111 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /conversations/{conversationId}/preferences:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    patch:
+      tags: [Conversations]
+      operationId: updateConversationPreferences
+      summary: Ghim, lưu trữ, tắt thông báo hội thoại (cài đặt riêng của tôi)
+      description: |
+        Chỉ ảnh hưởng tới người gọi, không cần mở khóa PIN. Gửi ít nhất một trong `pinned`, `archived`, `muted`.
+        * `muted = true` không kèm `mutedUntil`: tắt thông báo đến khi bật lại; kèm `mutedUntil` (thời điểm trong
+          tương lai): tự bật lại sau thời điểm đó. `muted = false`: bật thông báo.
+        * Gửi tin nhắn vào hội thoại đã lưu trữ sẽ tự bỏ lưu trữ (với người gửi).
+
+        Các kết nối của chính người dùng nhận WS `conversation.preferences.updated`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                pinned: { type: boolean }
+                archived: { type: boolean }
+                muted: { type: boolean }
+                mutedUntil: { type: string, format: date-time, nullable: true, description: Chỉ dùng cùng `muted = true` }
+            example: { muted: true, mutedUntil: '2026-12-15T08:00:00Z' }
+      responses:
+        '200':
+          description: Hội thoại sau khi cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /conversations/{conversationId}/clear-history:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/UnlockToken'
+    post:
+      tags: [Messages]
+      operationId: clearConversationHistory
+      summary: Xóa lịch sử trò chuyện ở phía tôi
+      description: |
+        Ẩn với riêng người gọi mọi tin có `id <= throughMessageId` (mặc định: tin mới nhất của hội thoại); người
+        khác vẫn thấy. Tin bị ẩn không còn trong lịch sử, tìm kiếm, danh sách ghim, `lastMessage` và `unreadCount`.
+        Mốc chỉ tăng (gửi mốc nhỏ hơn mốc hiện tại không có tác dụng) và không hoàn tác được. Tin mới gửi sau
+        vẫn hiện bình thường. Các kết nối của chính người dùng nhận WS `conversation.preferences.updated`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                throughMessageId:
+                  type: integer
+                  format: int64
+                  description: Tin mới nhất mà client đang hiển thị lúc người dùng chọn xóa
+      responses:
+        '200':
+          description: Mốc xóa lịch sử hiện tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conversationId, clearedThroughMessageId]
+                properties:
+                  conversationId: { type: string, format: uuid }
+                  clearedThroughMessageId: { type: integer, format: int64, nullable: true }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /conversations/{conversationId}/pinned-messages:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/UnlockToken'
+    get:
+      tags: [Messages]
+      operationId: listPinnedMessages
+      summary: Danh sách tin nhắn đã ghim
+      description: Mới ghim trước, tối đa 100 tin. Bỏ qua tin người xem không thấy (trước lúc tham gia, đã xóa ở phía mình).
+      responses:
+        '200':
+          description: Tin đã ghim
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '423': { $ref: '#/components/responses/Locked' }
+
   /conversations/{conversationId}/avatar:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
@@ -899,7 +1101,9 @@ paths:
       tags: [Conversations]
       operationId: uploadGroupAvatar
       summary: Đặt ảnh đại diện nhóm
-      description: Chỉ **Trưởng nhóm**. Ảnh `jpeg`/`png`/`webp`, tối đa 5 MB.
+      description: |
+        **Trưởng nhóm**, hoặc thành viên khi nhóm bật `memberPermissions.editProfile`.
+        Ảnh `jpeg`/`png`/`webp`, tối đa 5 MB.
       requestBody:
         required: true
         content:
@@ -1149,6 +1353,8 @@ paths:
         * `before=<messageId>`: tin cũ hơn (cuộn lên để tải tiếp).
         * `after=<messageId>`: tin mới hơn (đồng bộ lại sau khi mất kết nối WebSocket).
         * Kết quả sắp xếp **mới → cũ** (`id` giảm dần), kể cả khi dùng `after`.
+        * Chỉ gồm tin người xem thấy: gửi sau lúc tham gia, sau mốc xóa lịch sử (`clearedThroughMessageId`) và
+          chưa bị xóa ở phía mình (`DELETE /messages/{id}`).
         * Tin đã thu hồi vẫn xuất hiện với `recalled = true`, `content = null`, `attachments = []`.
         * Tin nhắn hệ thống cuộc gọi có `type = call` kèm đối tượng `call`.
         * Hội thoại đã khóa PIN yêu cầu header `X-Conversation-Unlock-Token` (`423` nếu thiếu).
@@ -1182,7 +1388,11 @@ paths:
           trong cùng hội thoại, chưa gắn tin nhắn nào; tối đa 10 tệp; `image` chỉ chấp nhận tệp `kind = image`).
           `content` là chú thích tùy chọn.
         * `clientMessageId` chống gửi trùng: gửi lại cùng giá trị sẽ nhận `200` với tin nhắn đã lưu, không tạo mới.
+        * `replyToMessageId`: trả lời một tin trong cùng hội thoại mà người gửi thấy được và chưa thu hồi
+          (ngược lại → `400`). `forwarded = true`: đánh dấu tin chuyển tiếp (tệp chuyển tiếp được client tải lên lại).
         * Hội thoại 1-1 mà một bên đã chặn bên kia → `403 USER_BLOCKED`. Bạn không còn là thành viên nhóm → `403`.
+        * Nhóm tắt `memberPermissions.sendMessages`: thành viên thường gửi tin hoặc tải tệp lên → `403 FORBIDDEN`.
+        * Hội thoại đang được người gửi lưu trữ sẽ tự bỏ lưu trữ.
       requestBody:
         required: true
         content:
@@ -1201,6 +1411,13 @@ paths:
                   clientMessageId: 1f4f7a4e-91d4-44a6-a3a9-3d3d2a0f4c22
                   type: image
                   attachmentIds: [3fa85f64-5717-4562-b3fc-2c963f66afa6]
+              reply:
+                summary: Trả lời một tin nhắn
+                value:
+                  clientMessageId: 5d2e8f4a-0b7c-4e1d-9a3f-6c8b2d1e7f90
+                  type: text
+                  content: ok để t xem
+                  replyToMessageId: 1024
       responses:
         '200':
           description: Tin nhắn đã tồn tại (trùng `clientMessageId`)
@@ -1228,8 +1445,9 @@ paths:
       summary: Tìm tin nhắn theo từ khóa trong cuộc trò chuyện
       description: |
         Khớp chuỗi con, **không phân biệt hoa/thường** (`ILIKE '%q%'`, có chỉ mục trigram), chỉ trong tin
-        còn hiệu lực (loại tin đã thu hồi). Kết quả sắp xếp mới → cũ, phân trang theo `before`.
-        Hội thoại đã khóa PIN yêu cầu header `X-Conversation-Unlock-Token`.
+        còn hiệu lực (loại tin đã thu hồi) mà người xem thấy (như `GET .../messages`). Kết quả sắp xếp mới → cũ,
+        phân trang theo `before`. Hội thoại đã khóa PIN yêu cầu header `X-Conversation-Unlock-Token`.
+        Tìm trên mọi hội thoại: `GET /messages/search`.
       parameters:
         - name: q
           in: query
@@ -1290,8 +1508,8 @@ paths:
       summary: Thu hồi tin nhắn đã gửi
       description: |
         Chỉ **người gửi** mới được thu hồi tin của mình (không giới hạn thời gian). Nội dung bị xóa,
-        tệp đính kèm bị xóa khỏi MinIO. Tin nhắn hệ thống `call` không thể thu hồi.
-        Mọi thành viên nhận sự kiện `message.recalled`.
+        tệp đính kèm bị xóa khỏi MinIO, tin bị bỏ ghim và mất mọi cảm xúc. Tin nhắn hệ thống `call` không thể
+        thu hồi (`409 INVALID_STATE`). Mọi thành viên nhận sự kiện `message.recalled`.
         Hội thoại đã khóa PIN yêu cầu header `X-Conversation-Unlock-Token`.
       responses:
         '200':
@@ -1304,6 +1522,161 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '423': { $ref: '#/components/responses/Locked' }
+
+  /messages/{messageId}:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+      - $ref: '#/components/parameters/UnlockToken'
+    delete:
+      tags: [Messages]
+      operationId: deleteMessageForMe
+      summary: Xóa tin nhắn ở phía tôi
+      description: |
+        Ẩn tin với riêng người gọi (người khác vẫn thấy), áp dụng cho mọi loại tin kể cả tin cuộc gọi.
+        Gọi lại nhiều lần vẫn trả `204`. Không hoàn tác được: client nên chờ hết thời gian "Hoàn tác" rồi mới gọi.
+        Các kết nối khác của chính người dùng nhận WS `message.hidden`.
+      responses:
+        '204': { description: Đã xóa ở phía tôi }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /messages/{messageId}/reaction:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+      - $ref: '#/components/parameters/UnlockToken'
+    put:
+      tags: [Messages]
+      operationId: setMessageReaction
+      summary: Thả cảm xúc cho tin nhắn
+      description: |
+        Mỗi người tối đa **một** cảm xúc cho một tin; chọn cảm xúc khác sẽ thay thế. Không áp dụng cho tin đã
+        thu hồi (`409 INVALID_STATE`). Hội thoại 1-1 có quan hệ chặn → `403 USER_BLOCKED`.
+        Mọi thành viên thấy tin nhận WS `message.updated`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emoji]
+              properties:
+                emoji: { $ref: '#/components/schemas/ReactionEmoji' }
+      responses:
+        '200':
+          description: Tin nhắn sau khi cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '423': { $ref: '#/components/responses/Locked' }
+    delete:
+      tags: [Messages]
+      operationId: removeMessageReaction
+      summary: Gỡ cảm xúc của tôi
+      description: Chưa thả cảm xúc thì trả tin hiện tại, không phát sự kiện. Các ràng buộc như `PUT`.
+      responses:
+        '200':
+          description: Tin nhắn sau khi cập nhật
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /messages/{messageId}/pin:
+    parameters:
+      - $ref: '#/components/parameters/MessageId'
+      - $ref: '#/components/parameters/UnlockToken'
+    put:
+      tags: [Messages]
+      operationId: pinMessage
+      summary: Ghim tin nhắn
+      description: |
+        Tin ghim chung cho cả hội thoại. Hội thoại 1-1: cả hai người (trừ khi có quan hệ chặn → `403 USER_BLOCKED`).
+        Nhóm: **Trưởng nhóm**, hoặc thành viên khi nhóm bật `memberPermissions.pinMessages` (ngược lại `403 FORBIDDEN`).
+        Tin đã thu hồi → `409 INVALID_STATE`. Ghim lại tin đã ghim: trả tin hiện tại.
+        Mọi thành viên thấy tin nhận WS `message.updated`.
+      responses:
+        '200':
+          description: Tin nhắn sau khi ghim
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '423': { $ref: '#/components/responses/Locked' }
+    delete:
+      tags: [Messages]
+      operationId: unpinMessage
+      summary: Bỏ ghim tin nhắn
+      description: Cùng quyền như ghim.
+      responses:
+        '200':
+          description: Tin nhắn sau khi bỏ ghim
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '423': { $ref: '#/components/responses/Locked' }
+
+  /messages/search:
+    get:
+      tags: [Messages]
+      operationId: searchAllMessages
+      summary: Tìm tin nhắn và tệp trên mọi hội thoại
+      description: |
+        Tìm trong mọi hội thoại người dùng đang tham gia, **bỏ qua hội thoại đã đặt PIN** (cần mở khóa từng
+        hội thoại để tìm bên trong). Khớp chuỗi con, không phân biệt hoa/thường, chỉ trong tin chưa thu hồi mà
+        người xem thấy (như `GET .../messages`).
+        * `kind = text`: nội dung tin nhắn.
+        * `kind = file`: tên tệp đính kèm (cả ảnh và tệp).
+        * Không truyền `kind`: cả hai.
+
+        Kết quả mới → cũ, phân trang theo `before`; mỗi tin có `conversationId` để client mở đúng hội thoại.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 100 }
+          example: báo cáo
+        - name: kind
+          in: query
+          schema: { type: string, enum: [text, file] }
+        - name: before
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - $ref: '#/components/parameters/MessageLimit'
+      responses:
+        '200':
+          description: Tin nhắn khớp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore, nextBefore]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Message' }
+                  hasMore: { type: boolean }
+                  nextBefore: { type: integer, format: int64, nullable: true }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   # =====================================================================
   # ATTACHMENTS
@@ -1328,7 +1701,7 @@ paths:
         24 giờ bị dọn dẹp tự động. Mỗi người tối đa 50 tệp đang chờ trong 24 giờ (`429 RATE_LIMITED`).
 
         Chặn chỉ ngăn **gửi** tin: người có quan hệ chặn vẫn tải tệp lên được, nhưng gửi tin kèm tệp sẽ bị
-        `403 USER_BLOCKED`.
+        `403 USER_BLOCKED`. Nhóm tắt `memberPermissions.sendMessages`: thành viên thường tải lên → `403 FORBIDDEN`.
       requestBody:
         required: true
         content:
@@ -1505,11 +1878,23 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/UserStatus' }
+        - name: from
+          in: query
+          description: Tạo tài khoản từ thời điểm này (tính cả mốc)
+          schema: { type: string, format: date-time }
+          example: '2026-12-01T00:00:00+07:00'
+        - name: to
+          in: query
+          description: Tạo tài khoản đến thời điểm này (tính cả mốc); `from` phải trước hoặc bằng `to`
+          schema: { type: string, format: date-time }
         - name: sort
           in: query
+          description: |
+            `givenName` / `-givenName`: theo **tên gọi** (từ cuối của họ tên, ví dụ "Nguyễn Minh **Anh**") theo thứ tự
+            chữ cái tiếng Việt, trùng tên gọi thì xét cả họ tên rồi đến username.
           schema:
             type: string
-            enum: [createdAt, -createdAt, username, -username, lastSeenAt, -lastSeenAt]
+            enum: [createdAt, -createdAt, username, -username, lastSeenAt, -lastSeenAt, givenName, -givenName]
             default: -createdAt
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -2046,6 +2431,11 @@ components:
         username: { type: string, example: alice_01 }
         displayName: { type: string, example: Nguyễn Trang }
         avatarUrl: { type: string, format: uri, nullable: true }
+    Gender:
+      type: string
+      nullable: true
+      enum: [male, female, other, null]
+      description: "`male` Nam · `female` Nữ · `other` Khác · `null` chưa cập nhật."
     UserProfile:
       allOf:
         - $ref: '#/components/schemas/UserSummary'
@@ -2054,6 +2444,13 @@ components:
           properties:
             email: { type: string, format: email }
             bio: { type: string, nullable: true }
+            gender: { $ref: '#/components/schemas/Gender' }
+            dateOfBirth: { type: string, format: date, nullable: true, example: '2004-03-12' }
+            phoneNumber:
+              type: string
+              nullable: true
+              example: '0912345678'
+              description: Chỉ có trong hồ sơ của chính mình (và trang quản trị), không có trong `PublicUser`.
             role: { $ref: '#/components/schemas/UserRole' }
             status: { $ref: '#/components/schemas/UserStatus' }
             createdAt: { type: string, format: date-time }
@@ -2064,6 +2461,8 @@ components:
           required: [relationship]
           properties:
             bio: { type: string, nullable: true }
+            gender: { $ref: '#/components/schemas/Gender' }
+            dateOfBirth: { type: string, format: date, nullable: true }
             relationship:
               type: string
               description: |
@@ -2076,6 +2475,13 @@ components:
               format: uuid
               nullable: true
               description: ID lời mời đang chờ (khi `relationship` là `request_sent` / `request_received`).
+    Nickname:
+      type: object
+      required: [userId, nickname, updatedAt]
+      properties:
+        userId: { type: string, format: uuid, description: Người được đặt biệt danh }
+        nickname: { type: string, maxLength: 100, example: Bảo béo }
+        updatedAt: { type: string, format: date-time }
     UserPresence:
       allOf:
         - $ref: '#/components/schemas/UserSummary'
@@ -2136,9 +2542,17 @@ components:
           maxItems: 99
           uniqueItems: true
           items: { type: string, format: uuid }
+    GroupPermissions:
+      type: object
+      description: Quyền của **thành viên thường** trong nhóm (Trưởng nhóm luôn có đủ quyền).
+      required: [editProfile, pinMessages, sendMessages]
+      properties:
+        editProfile: { type: boolean, default: false, description: Đổi tên và ảnh nhóm }
+        pinMessages: { type: boolean, default: false, description: Ghim / bỏ ghim tin nhắn }
+        sendMessages: { type: boolean, default: true, description: Gửi tin nhắn và tải tệp lên }
     Conversation:
       type: object
-      required: [id, type, memberCount, myRole, isLocked, unreadCount, createdAt]
+      required: [id, type, memberCount, myRole, isLocked, unreadCount, pinned, archived, muted, createdAt]
       properties:
         id: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ConversationType' }
@@ -2162,6 +2576,12 @@ components:
           type: string
           enum: [admin, member]
           description: "`admin` = Trưởng nhóm. Với hội thoại `direct` luôn là `member`."
+        memberPermissions:
+          type: object
+          nullable: true
+          description: Quyền của thành viên thường (chỉ với `group`, `direct` là `null`).
+          allOf:
+            - $ref: '#/components/schemas/GroupPermissions'
         isLocked:
           type: boolean
           description: Bạn đã đặt PIN cho hội thoại này.
@@ -2169,10 +2589,25 @@ components:
         lastMessage:
           type: object
           nullable: true
-          description: "`null` nếu chưa có tin nhắn hoặc hội thoại đang bị khóa PIN."
+          description: |
+            Tin mới nhất bạn còn thấy (bỏ qua tin trước mốc xóa lịch sử và tin đã xóa ở phía bạn).
+            `null` nếu không có hoặc hội thoại đang bị khóa PIN.
           allOf:
             - $ref: '#/components/schemas/Message'
         lastMessageAt: { type: string, format: date-time, nullable: true }
+        pinned: { type: boolean, description: Bạn đã ghim hội thoại lên đầu danh sách. }
+        archived: { type: boolean, description: Bạn đã lưu trữ hội thoại. }
+        muted: { type: boolean, description: Bạn đang tắt thông báo hội thoại này. }
+        mutedUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: Thời điểm tự bật lại thông báo; `null` khi không tắt hoặc tắt đến khi bật lại.
+        clearedThroughMessageId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Mốc xóa lịch sử phía bạn (tin có `id` nhỏ hơn hoặc bằng bị ẩn).
         createdAt: { type: string, format: date-time }
     ConversationMember:
       type: object
@@ -2210,6 +2645,43 @@ components:
           maxItems: 10
           uniqueItems: true
           items: { type: string, format: uuid }
+        replyToMessageId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Tin được trả lời (cùng hội thoại, người gửi thấy được, chưa thu hồi).
+        forwarded:
+          type: boolean
+          default: false
+          description: Tin chuyển tiếp từ hội thoại khác.
+    ReactionEmoji:
+      type: string
+      enum: ['👍', '❤️', '😂', '😮', '😢', '😡']
+    MessageReaction:
+      type: object
+      required: [emoji, userIds]
+      properties:
+        emoji: { $ref: '#/components/schemas/ReactionEmoji' }
+        userIds:
+          type: array
+          description: Những người đã thả cảm xúc này (theo thứ tự thả).
+          items: { type: string, format: uuid }
+    MessageReply:
+      type: object
+      description: Tóm tắt tin được trả lời.
+      required: [id, type, recalled, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        sender:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/UserSummary'
+        type: { $ref: '#/components/schemas/MessageType' }
+        content: { type: string, nullable: true, maxLength: 200, description: 200 ký tự đầu của nội dung. }
+        fileName: { type: string, nullable: true, description: Tên tệp đính kèm đầu tiên (nếu có). }
+        recalled: { type: boolean }
+        createdAt: { type: string, format: date-time }
     Attachment:
       type: object
       required: [id, kind, fileName, mimeType, sizeBytes, url, urlExpiresAt]
@@ -2266,6 +2738,26 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/CallSummary'
+        replyToMessageId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Tin được trả lời (nếu có).
+        replyTo:
+          type: object
+          nullable: true
+          description: |
+            Tóm tắt tin được trả lời. `null` khi không trả lời tin nào, hoặc khi người xem tham gia nhóm sau tin
+            được trả lời (lúc đó vẫn có `replyToMessageId`, client hiển thị "Tin nhắn không khả dụng").
+          allOf:
+            - $ref: '#/components/schemas/MessageReply'
+        forwarded: { type: boolean, description: Tin chuyển tiếp. }
+        reactions:
+          type: array
+          description: Cảm xúc, nhóm theo emoji. Tin đã thu hồi luôn rỗng.
+          items: { $ref: '#/components/schemas/MessageReaction' }
+        pinnedAt: { type: string, format: date-time, nullable: true, description: Thời điểm ghim (null nếu chưa ghim). }
+        pinnedBy: { type: string, format: uuid, nullable: true, description: Người ghim. }
         recalled: { type: boolean }
         recalledAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }

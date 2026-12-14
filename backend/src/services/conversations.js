@@ -6,14 +6,18 @@ import { iso, presenceColumns, userColumns, userPresence, userSummary } from '..
 import { verifyUnlockToken } from '../lib/tokens.js';
 import { hub } from '../realtime/hub.js';
 import { avatarUrl } from '../storage.js';
-import { loadMessagesByIds } from './messages.js';
+import { visibleTo } from '../lib/visibility.js';
+import { forViewer, loadMessagesByIds } from './messages.js';
 import { putAvatarObject, removeObjectQuietly } from './users.js';
 
 // Hội thoại 1-1 và nhóm.
 //   - Chỉ thành viên hiện tại (left_at IS NULL) xem được hội thoại; người ngoài nhận 404 (không lộ sự tồn tại).
-//   - Thành viên chỉ thấy tin nhắn có created_at >= joined_at (áp dụng cho lastMessage và unreadCount).
+//   - Thành viên chỉ thấy tin nhắn có created_at >= joined_at, sau mốc xóa lịch sử và chưa xóa ở phía mình
+//     (áp dụng cho lastMessage và unreadCount).
 //   - Hội thoại người xem đã đặt PIN: isLocked = true, lastMessage = null (trừ khi có unlock token hợp lệ).
-// Sự kiện realtime (asyncapi): conversation.created, conversation.updated, conversation.member.added/removed.
+//   - Ghim / lưu trữ / tắt thông báo là cài đặt riêng của từng người (conversation_members).
+// Sự kiện realtime (asyncapi): conversation.created, conversation.updated, conversation.member.added/removed,
+// conversation.preferences.updated (chỉ gửi cho chính người dùng).
 
 export const MAX_GROUP_MEMBERS = 100;
 const AVATAR_BUCKET = config.minio.bucketAvatars;
@@ -29,10 +33,10 @@ const adminOnly = () => errors.forbidden('Chỉ Trưởng nhóm mới thực hi�
 // Thành viên & quyền
 // ---------------------------------------------------------------------------
 
-/** Dòng thành viên hiện tại (kèm type của hội thoại); không phải thành viên -> 404. */
+/** Dòng thành viên hiện tại (kèm type và quyền gửi tin của hội thoại); không phải thành viên -> 404. */
 export async function loadMembership(conversationId, userId, db = { query }, { lock = false } = {}) {
   const { rows } = await db.query(
-    `SELECT m.*, c.type
+    `SELECT m.*, c.type, c.members_can_send_messages
        FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
       WHERE m.conversation_id = $1 AND m.user_id = $2 AND m.left_at IS NULL${lock ? ' FOR UPDATE OF m' : ''}`,
     [conversationId, userId]
@@ -69,16 +73,24 @@ async function areFriends(db, userId, otherIds) {
 // ---------------------------------------------------------------------------
 // Đọc hội thoại (schema Conversation)
 // ---------------------------------------------------------------------------
+// Cột quyền nhóm (alias c) và cài đặt riêng của người xem (alias me).
+const PERMISSION_COLUMNS = 'c.members_can_edit_info, c.members_can_pin_messages, c.members_can_send_messages';
+const PREFERENCE_COLUMNS = `me.pinned_at, me.archived_at, me.cleared_message_id,
+         me.muted_until > now() AS muted,
+         CASE WHEN me.muted_until > now() AND me.muted_until <> 'infinity' THEN me.muted_until END AS muted_until_at`;
+
 // $1 = người xem. Các điều kiện thêm nối vào sau WHERE.
 const CONVERSATION_SELECT = `
-  SELECT c.id, c.type, c.name, c.avatar_object_key AS conv_avatar, c.created_at,
+  SELECT c.id, c.type, c.name, c.avatar_object_key AS conv_avatar, c.created_at, ${PERMISSION_COLUMNS},
          me.role AS my_role, me.joined_at, me.user_id, me.conversation_id, me.pin_hash, me.pin_set_at,
+         ${PREFERENCE_COLUMNS},
          (SELECT count(*) FROM conversation_members x WHERE x.conversation_id = c.id AND x.left_at IS NULL) AS member_count,
          (SELECT count(*) FROM messages um
            WHERE um.conversation_id = c.id
              AND um.id > coalesce(me.last_read_message_id, 0)
-             AND um.created_at >= me.joined_at
-             AND um.sender_id IS DISTINCT FROM me.user_id) AS unread_count,
+             AND um.sender_id IS DISTINCT FROM me.user_id
+             AND ${visibleTo('um', { joined: 'me.joined_at', cleared: 'me.cleared_message_id', user: 'me.user_id' })}
+         ) AS unread_count,
          lm.id AS last_message_id, lm.created_at AS last_message_at,
          ${presenceColumns('p', 'peer_')}
     FROM conversation_members me
@@ -86,32 +98,59 @@ const CONVERSATION_SELECT = `
     LEFT JOIN conversation_members pm ON c.type = 'direct' AND pm.conversation_id = c.id AND pm.user_id <> me.user_id
     LEFT JOIN users p ON p.id = pm.user_id
     LEFT JOIN LATERAL (
-      SELECT id, created_at FROM messages
-       WHERE conversation_id = c.id AND created_at >= me.joined_at
-       ORDER BY id DESC LIMIT 1
+      SELECT lmm.id, lmm.created_at FROM messages lmm
+       WHERE lmm.conversation_id = c.id
+         AND ${visibleTo('lmm', { joined: 'me.joined_at', cleared: 'me.cleared_message_id', user: 'me.user_id' })}
+       ORDER BY lmm.id DESC LIMIT 1
     ) lm ON true
    WHERE me.user_id = $1 AND me.left_at IS NULL`;
+
+/** Quyền của thành viên thường trong nhóm (schema GroupPermissions); hội thoại 1-1: null. */
+function memberPermissions(row) {
+  if (row.type !== 'group') return null;
+  return {
+    editProfile: row.members_can_edit_info,
+    pinMessages: row.members_can_pin_messages,
+    sendMessages: row.members_can_send_messages,
+  };
+}
+
+/** Cài đặt riêng của người xem (schema ConversationPreferences). */
+function preferences(row) {
+  return {
+    pinned: Boolean(row.pinned_at),
+    archived: Boolean(row.archived_at),
+    muted: Boolean(row.muted),
+    mutedUntil: iso(row.muted_until_at),
+    clearedThroughMessageId: row.cleared_message_id ?? null,
+  };
+}
 
 /** rows -> Conversation[]; `unlockTokens`: Map conversationId -> token (để trả lastMessage cho hội thoại có PIN). */
 async function toConversations(rows, { unlockTokens } = {}) {
   const visible = rows.filter((r) => isUnlocked(r, unlockTokens?.get(r.id)));
   const messages = await loadMessagesByIds(visible.map((r) => r.last_message_id).filter(Boolean));
   const byId = new Map(messages.map((m) => [m.id, m]));
-  return rows.map((r) => ({
-    id: r.id,
-    type: r.type,
-    name: r.name ?? null,
-    // 1-1: dùng ảnh của người đối thoại để nhận diện hội thoại
-    avatarUrl: r.type === 'group' ? avatarUrl(r.conv_avatar) : avatarUrl(r.peer_avatar_object_key),
-    peer: r.type === 'direct' ? userPresence(r, 'peer_') : null,
-    memberCount: r.member_count,
-    myRole: r.my_role,
-    isLocked: Boolean(r.pin_hash),
-    unreadCount: r.unread_count,
-    lastMessage: (r.last_message_id && byId.get(r.last_message_id)) || null,
-    lastMessageAt: iso(r.last_message_at),
-    createdAt: iso(r.created_at),
-  }));
+  return rows.map((r) => {
+    const last = r.last_message_id && byId.get(r.last_message_id);
+    return {
+      id: r.id,
+      type: r.type,
+      name: r.name ?? null,
+      // 1-1: dùng ảnh của người đối thoại để nhận diện hội thoại
+      avatarUrl: r.type === 'group' ? avatarUrl(r.conv_avatar) : avatarUrl(r.peer_avatar_object_key),
+      peer: r.type === 'direct' ? userPresence(r, 'peer_') : null,
+      memberCount: r.member_count,
+      myRole: r.my_role,
+      memberPermissions: memberPermissions(r),
+      isLocked: Boolean(r.pin_hash),
+      unreadCount: r.unread_count,
+      lastMessage: last ? forViewer(last, r.joined_at) : null,
+      lastMessageAt: iso(r.last_message_at),
+      ...preferences(r),
+      createdAt: iso(r.created_at),
+    };
+  });
 }
 
 export async function listConversations(userId, { type, q }, pagination) {
@@ -156,7 +195,7 @@ export async function getConversation(userId, conversationId, { unlockToken } = 
 /** ConversationBrief (asyncapi) nhìn từ phía `viewerId`. */
 export async function conversationBrief(conversationId, viewerId, db = { query }) {
   const { rows } = await db.query(
-    `SELECT c.id, c.type, c.name, c.avatar_object_key AS conv_avatar, c.created_at,
+    `SELECT c.id, c.type, c.name, c.avatar_object_key AS conv_avatar, c.created_at, ${PERMISSION_COLUMNS},
             (SELECT count(*) FROM conversation_members m WHERE m.conversation_id = c.id AND m.left_at IS NULL) AS member_count,
             ${presenceColumns('p', 'peer_')}
        FROM conversations c
@@ -174,6 +213,7 @@ export async function conversationBrief(conversationId, viewerId, db = { query }
     avatarUrl: row.type === 'group' ? avatarUrl(row.conv_avatar) : avatarUrl(row.peer_avatar_object_key),
     peer: row.type === 'direct' ? userPresence(row, 'peer_') : null,
     memberCount: row.member_count,
+    memberPermissions: memberPermissions(row),
     createdAt: iso(row.created_at),
   };
 }
@@ -192,6 +232,37 @@ async function notifyUpdated(conversationId) {
   const ids = await activeMemberIds(conversationId);
   const brief = await conversationBrief(conversationId, ids[0]);
   hub.sendToUsers(ids, 'conversation.updated', { conversation: brief });
+}
+
+/** conversation.preferences.updated tới mọi kết nối của chính người dùng (đồng bộ giữa các tab / thiết bị). */
+export async function notifyPreferences(userId, conversationId) {
+  const { rows } = await query(
+    `SELECT ${PREFERENCE_COLUMNS} FROM conversation_members me WHERE me.conversation_id = $1 AND me.user_id = $2`,
+    [conversationId, userId]
+  );
+  if (rows[0]) hub.sendToUser(userId, 'conversation.preferences.updated', { conversationId, ...preferences(rows[0]) });
+}
+
+/**
+ * PATCH /conversations/{id}/preferences: { pinned?, archived?, muted?, mutedUntil? }.
+ * muted=true không kèm mutedUntil: tắt thông báo đến khi bật lại.
+ */
+export async function updatePreferences(userId, conversationId, { pinned, archived, muted, mutedUntil }) {
+  const sets = [];
+  const params = [conversationId, userId];
+  if (pinned !== undefined) sets.push(`pinned_at = ${pinned ? 'coalesce(pinned_at, now())' : 'NULL'}`);
+  if (archived !== undefined) sets.push(`archived_at = ${archived ? 'coalesce(archived_at, now())' : 'NULL'}`);
+  if (muted !== undefined) {
+    params.push(muted ? (mutedUntil ?? 'infinity') : null);
+    sets.push(`muted_until = $${params.length}::timestamptz`);
+  }
+  const { rowCount } = await query(
+    `UPDATE conversation_members SET ${sets.join(', ')} WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL`,
+    params
+  );
+  if (!rowCount) throw notFound();
+  await notifyPreferences(userId, conversationId);
+  return getConversation(userId, conversationId);
 }
 
 // ---------------------------------------------------------------------------
@@ -305,22 +376,54 @@ async function loadGroupAsAdmin(db, conversationId, userId) {
   return member;
 }
 
-export async function renameGroup(userId, conversationId, name) {
+/** Đổi tên / ảnh nhóm: Trưởng nhóm, hoặc thành viên khi nhóm bật quyền editProfile. */
+async function loadGroupEditor(db, conversationId, userId) {
+  const member = await loadMembership(conversationId, userId, db);
+  if (member.type !== 'group') throw groupOnly();
+  if (member.role === 'admin') return member;
+  const { rows } = await db.query(`SELECT members_can_edit_info FROM conversations WHERE id = $1`, [conversationId]);
+  if (!rows[0].members_can_edit_info) throw errors.forbidden('Chỉ Trưởng nhóm được đổi tên và ảnh nhóm');
+  return member;
+}
+
+const PERMISSION_FIELDS = {
+  editProfile: 'members_can_edit_info',
+  pinMessages: 'members_can_pin_messages',
+  sendMessages: 'members_can_send_messages',
+};
+export const PERMISSION_KEYS = Object.keys(PERMISSION_FIELDS);
+
+/** PATCH /conversations/{id}: { name?, memberPermissions? }. Quyền thành viên chỉ Trưởng nhóm đổi được. */
+export async function updateGroup(userId, conversationId, { name, memberPermissions: permissions }) {
   await withTransaction(async (db) => {
-    await loadGroupAsAdmin(db, conversationId, userId);
-    await db.query(`UPDATE conversations SET name = $2 WHERE id = $1`, [conversationId, name]);
+    const sets = [];
+    const params = [conversationId];
+    if (permissions) {
+      await loadGroupAsAdmin(db, conversationId, userId);
+      for (const [key, column] of Object.entries(PERMISSION_FIELDS)) {
+        if (permissions[key] === undefined) continue;
+        params.push(permissions[key]);
+        sets.push(`${column} = $${params.length}`);
+      }
+    }
+    if (name !== undefined) {
+      await loadGroupEditor(db, conversationId, userId);
+      params.push(name);
+      sets.push(`name = $${params.length}`);
+    }
+    if (sets.length) await db.query(`UPDATE conversations SET ${sets.join(', ')} WHERE id = $1`, params);
   });
   await notifyUpdated(conversationId);
   return getConversation(userId, conversationId);
 }
 
 export async function setGroupAvatar(userId, conversationId, file, type) {
-  await loadGroupAsAdmin({ query }, conversationId, userId);
+  await loadGroupEditor({ query }, conversationId, userId);
   const key = await putAvatarObject('conversations', conversationId, file, type);
   let old;
   try {
     old = await withTransaction(async (db) => {
-      await loadGroupAsAdmin(db, conversationId, userId);
+      await loadGroupEditor(db, conversationId, userId);
       const { rows } = await db.query(`SELECT avatar_object_key FROM conversations WHERE id = $1 FOR UPDATE`, [
         conversationId,
       ]);
@@ -383,7 +486,8 @@ export async function addMembers(userId, conversationId, userIds) {
        ON CONFLICT (conversation_id, user_id) DO UPDATE
           SET left_at = NULL, joined_at = now(), role = 'member', added_by = EXCLUDED.added_by,
               last_read_message_id = NULL, last_read_at = NULL,
-              pin_hash = NULL, pin_set_at = NULL, pin_failed_attempts = 0, pin_locked_until = NULL`,
+              pin_hash = NULL, pin_set_at = NULL, pin_failed_attempts = 0, pin_locked_until = NULL,
+              pinned_at = NULL, archived_at = NULL, muted_until = NULL, cleared_message_id = NULL`,
       [conversationId, fresh, userId]
     );
     const { rows } = await db.query(`SELECT ${userColumns('u')} FROM users u WHERE u.id = ANY($1::uuid[])`, [fresh]);

@@ -37,11 +37,18 @@ export function userPresence(row, prefix = '') {
   return { ...summary, isOnline: online, lastSeenAt: online ? null : iso(row[`${prefix}last_seen_at`]) };
 }
 
+/** Cột `date` của PostgreSQL được đọc thành chuỗi YYYY-MM-DD (xem db.js), giữ nguyên để không lệch múi giờ. */
+export function personalFields(row) {
+  return { gender: row.gender ?? null, dateOfBirth: row.date_of_birth ?? null };
+}
+
 export function userProfile(row) {
   return {
     ...userSummary(row),
     email: row.email,
     bio: row.bio ?? null,
+    ...personalFields(row),
+    phoneNumber: row.phone_number ?? null,
     role: row.role,
     status: row.status,
     createdAt: iso(row.created_at),
@@ -50,4 +57,4 @@ export function userProfile(row) {
 
 /** Cột đầy đủ của bảng users dùng cho hồ sơ cá nhân. */
 export const PROFILE_COLUMNS =
-  'id, email, username, display_name, bio, avatar_object_key, role, status, created_at';
+  'id, email, username, display_name, bio, gender, date_of_birth, phone_number, avatar_object_key, role, status, created_at';

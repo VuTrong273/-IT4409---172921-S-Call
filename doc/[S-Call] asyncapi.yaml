@@ -62,8 +62,8 @@ info:
 
     ## 6. Khóa trò chuyện bằng mã PIN trên WebSocket
     Với hội thoại mà người nhận đã đặt PIN, server **không đẩy nội dung** qua kết nối chưa mở khóa: `message.new`
-    đến với `locked = true`, `message.content = null`, `message.attachments = []` (client chỉ hiển thị số tin
-    chưa đọc). Sau khi nhập đúng PIN qua REST (`POST /conversations/{id}/pin/verify`), client gửi
+    và `message.updated` đến với `locked = true`, `message.content = null`, `message.attachments = []`,
+    `message.replyTo = null` (client chỉ hiển thị số tin chưa đọc). Sau khi nhập đúng PIN qua REST (`POST /conversations/{id}/pin/verify`), client gửi
     `conversation.unlock` kèm `unlockToken`; từ lúc đó, kết nối này nhận đầy đủ nội dung của hội thoại đó cho tới
     khi hết hạn token hoặc client gửi `conversation.lock`. Bản thân gửi tin / đánh dấu đã xem / thu hồi tin trong
     hội thoại đã khóa cũng yêu cầu kết nối đã mở khóa (nếu không → `error` `CONVERSATION_LOCKED`).
@@ -82,6 +82,12 @@ info:
     ```
     Mục tiêu: gửi → nhận **< 1 giây**. Kết nối gửi nhận `ack` (đã gửi); các kết nối còn lại của người gửi và mọi
     thành viên khác nhận `message.new`.
+
+    Cảm xúc, ghim tin, xóa tin phía tôi, xóa lịch sử, cài đặt riêng của hội thoại và biệt danh được thao tác qua REST;
+    server phát lại kết quả qua WebSocket: `message.updated` (cảm xúc / ghim, tới mọi thành viên thấy tin),
+    `message.hidden`, `conversation.preferences.updated`, `user.nickname.updated` (chỉ tới các kết nối của chính
+    người thao tác, để đồng bộ giữa các tab / thiết bị). Thành viên vào nhóm sau một tin nhắn không nhận sự kiện của
+    tin đó.
 
     ## 8. Luồng cuộc gọi WebRTC 1-1
     Trước khi gọi, client lấy cấu hình STUN/TURN bằng `GET /api/v1/calls/ice-servers`.
@@ -210,7 +216,9 @@ channels:
       conversationUnlock: { $ref: '#/components/messages/ConversationUnlock' }
       conversationLock: { $ref: '#/components/messages/ConversationLock' }
       messageNew: { $ref: '#/components/messages/MessageNew' }
+      messageUpdated: { $ref: '#/components/messages/MessageUpdated' }
       messageRecalled: { $ref: '#/components/messages/MessageRecalled' }
+      messageHidden: { $ref: '#/components/messages/MessageHidden' }
       conversationRead: { $ref: '#/components/messages/ConversationRead' }
       typingUpdated: { $ref: '#/components/messages/TypingUpdated' }
       # --- presence / xã hội / hội thoại
@@ -222,6 +230,8 @@ channels:
       conversationUpdated: { $ref: '#/components/messages/ConversationUpdated' }
       conversationMemberAdded: { $ref: '#/components/messages/ConversationMemberAdded' }
       conversationMemberRemoved: { $ref: '#/components/messages/ConversationMemberRemoved' }
+      conversationPreferencesUpdated: { $ref: '#/components/messages/ConversationPreferencesUpdated' }
+      userNicknameUpdated: { $ref: '#/components/messages/UserNicknameUpdated' }
       # --- cuộc gọi: client -> server
       callInvite: { $ref: '#/components/messages/CallInvite' }
       callAccept: { $ref: '#/components/messages/CallAccept' }
@@ -292,7 +302,9 @@ operations:
       `image`/`file` cần `attachmentIds` đã tải lên qua REST. `clientMessageId` chống gửi trùng.
       Phản hồi `ack` chứa `Message` đã lưu (**"Đã gửi"**). Gửi lại cùng `clientMessageId` → `ack` với tin đã lưu
       trước đó, không phát lại `message.new`.
-      Lỗi: `VALIDATION_ERROR`, `NOT_FOUND` (không phải thành viên), `FORBIDDEN` (đã rời nhóm / người kia đã bị xóa),
+      `replyToMessageId` (trả lời) và `forwarded` (chuyển tiếp) như REST.
+      Lỗi: `VALIDATION_ERROR` (kể cả tin được trả lời không hợp lệ), `NOT_FOUND` (không phải thành viên),
+      `FORBIDDEN` (đã rời nhóm / người kia đã bị xóa / nhóm chỉ cho Trưởng nhóm gửi tin),
       `USER_BLOCKED` (hội thoại 1-1 có quan hệ chặn), `CONVERSATION_LOCKED`, `RATE_LIMITED`.
     channel: { $ref: '#/channels/realtime' }
     messages:
@@ -373,12 +385,30 @@ operations:
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/messageNew'
+  onMessageUpdated:
+    action: send
+    title: Cảm xúc / trạng thái ghim của tin nhắn thay đổi
+    description: |
+      Sau `PUT/DELETE /messages/{id}/reaction` và `PUT/DELETE /messages/{id}/pin`. Gửi tới mọi kết nối của các thành
+      viên thấy tin đó (kể cả người thao tác); client thay tin cũ bằng `message` (cùng `id`) và cập nhật danh sách ghim.
+      Kết nối chưa mở khóa PIN nhận bản che nội dung (`locked = true`) như `message.new`.
+    channel: { $ref: '#/channels/realtime' }
+    messages:
+      - $ref: '#/channels/realtime/messages/messageUpdated'
   onMessageRecalled:
     action: send
     title: Tin nhắn đã bị thu hồi
+    description: Tin bị thu hồi cũng bị bỏ ghim và mất mọi cảm xúc.
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/messageRecalled'
+  onMessageHidden:
+    action: send
+    title: Tin nhắn đã bị xóa ở phía tôi (đồng bộ giữa các tab)
+    description: Sau `DELETE /messages/{id}`. Chỉ gửi tới các kết nối của chính người xóa.
+    channel: { $ref: '#/channels/realtime' }
+    messages:
+      - $ref: '#/channels/realtime/messages/messageHidden'
   onConversationRead:
     action: send
     title: Một thành viên đã xem đến tin nhắn nào đó ("Đã xem")
@@ -432,10 +462,27 @@ operations:
       - $ref: '#/channels/realtime/messages/conversationCreated'
   onConversationUpdated:
     action: send
-    title: Tên / ảnh đại diện nhóm thay đổi
+    title: Tên / ảnh đại diện / quyền thành viên của nhóm thay đổi
     channel: { $ref: '#/channels/realtime' }
     messages:
       - $ref: '#/channels/realtime/messages/conversationUpdated'
+  onConversationPreferencesUpdated:
+    action: send
+    title: Cài đặt riêng của hội thoại thay đổi (đồng bộ giữa các tab / thiết bị)
+    description: |
+      Sau `PATCH /conversations/{id}/preferences`, `POST /conversations/{id}/clear-history`, hoặc khi gửi tin vào
+      hội thoại đang lưu trữ (tự bỏ lưu trữ). Chỉ gửi tới các kết nối của chính người dùng. Khi
+      `clearedThroughMessageId` tăng, client bỏ các tin có `id` nhỏ hơn hoặc bằng khỏi khung chat.
+    channel: { $ref: '#/channels/realtime' }
+    messages:
+      - $ref: '#/channels/realtime/messages/conversationPreferencesUpdated'
+  onUserNicknameUpdated:
+    action: send
+    title: Biệt danh tôi đặt cho một người thay đổi (đồng bộ giữa các tab / thiết bị)
+    description: Sau `PUT/DELETE /users/{userId}/nickname`. Chỉ gửi tới các kết nối của chính người đặt.
+    channel: { $ref: '#/channels/realtime' }
+    messages:
+      - $ref: '#/channels/realtime/messages/userNicknameUpdated'
   onConversationMemberAdded:
     action: send
     title: Có thành viên mới trong nhóm
@@ -810,6 +857,16 @@ components:
                 type: array
                 maxItems: 10
                 items: { type: string, format: uuid }
+              replyToMessageId:
+                type: integer
+                format: int64
+                description: |
+                  Tin được trả lời: cùng hội thoại, người gửi thấy được và chưa thu hồi; sai → `VALIDATION_ERROR`
+                  (`details.field = replyToMessageId`).
+              forwarded:
+                type: boolean
+                default: false
+                description: Đánh dấu tin chuyển tiếp từ hội thoại khác (client gửi lại nội dung / tệp như tin mới).
       examples:
         - payload:
             type: message.send
@@ -981,6 +1038,63 @@ components:
         - payload:
             type: message.recalled
             data: { conversationId: 9d3b6f8e-0a55-4f5e-8a53-2f6d3f1c9b77, messageId: 10452, recalledAt: '2026-10-17T01:35:00Z' }
+    MessageUpdated:
+      name: message.updated
+      title: message.updated
+      summary: Server → Client. Cảm xúc hoặc trạng thái ghim của một tin nhắn thay đổi.
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type: { const: message.updated }
+          data:
+            type: object
+            required: [message, locked]
+            properties:
+              message: { $ref: '#/components/schemas/Message' }
+              locked:
+                type: boolean
+                description: Như `message.new`.
+      examples:
+        - payload:
+            type: message.updated
+            data:
+              locked: false
+              message:
+                id: 10453
+                conversationId: 9d3b6f8e-0a55-4f5e-8a53-2f6d3f1c9b77
+                sender: { id: 3fa85f64-5717-4562-b3fc-2c963f66afa6, username: bob, displayName: Bob, avatarUrl: null }
+                type: text
+                content: Chào Alice
+                attachments: []
+                call: null
+                replyToMessageId: null
+                replyTo: null
+                forwarded: false
+                reactions: [{ emoji: '👍', userIds: [7c9e6679-7425-40de-944b-e07fc1f90ae7] }]
+                pinnedAt: '2026-10-17T01:36:00Z'
+                pinnedBy: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+                recalled: false
+                createdAt: '2026-10-17T01:30:02Z'
+    MessageHidden:
+      name: message.hidden
+      title: message.hidden
+      summary: Server → Client. Tôi đã xóa tin nhắn ở phía mình (chỉ gửi tới các kết nối của chính tôi).
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type: { const: message.hidden }
+          data:
+            type: object
+            required: [conversationId, messageId]
+            properties:
+              conversationId: { type: string, format: uuid }
+              messageId: { type: integer, format: int64 }
+      examples:
+        - payload:
+            type: message.hidden
+            data: { conversationId: 9d3b6f8e-0a55-4f5e-8a53-2f6d3f1c9b77, messageId: 10452 }
     ConversationRead:
       name: conversation.read
       title: conversation.read
@@ -1112,7 +1226,7 @@ components:
     ConversationUpdated:
       name: conversation.updated
       title: conversation.updated
-      summary: Server → Client. Tên/ảnh đại diện nhóm thay đổi.
+      summary: Server → Client. Tên / ảnh đại diện / quyền thành viên (`memberPermissions`) của nhóm thay đổi.
       payload:
         type: object
         required: [type, data]
@@ -1164,6 +1278,54 @@ components:
                 format: uuid
                 nullable: true
                 description: Có khi Trưởng nhóm rời đi và quyền được chuyển cho người khác.
+    ConversationPreferencesUpdated:
+      name: conversation.preferences.updated
+      title: conversation.preferences.updated
+      summary: Server → Client. Cài đặt riêng của tôi với một hội thoại thay đổi (chỉ gửi tới các kết nối của tôi).
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type: { const: conversation.preferences.updated }
+          data:
+            allOf:
+              - type: object
+                required: [conversationId]
+                properties:
+                  conversationId: { type: string, format: uuid }
+              - $ref: '#/components/schemas/ConversationPreferences'
+      examples:
+        - payload:
+            type: conversation.preferences.updated
+            data:
+              conversationId: 9d3b6f8e-0a55-4f5e-8a53-2f6d3f1c9b77
+              pinned: true
+              archived: false
+              muted: true
+              mutedUntil: '2026-10-17T09:00:00Z'
+              clearedThroughMessageId: null
+    UserNicknameUpdated:
+      name: user.nickname.updated
+      title: user.nickname.updated
+      summary: Server → Client. Biệt danh tôi đặt cho một người thay đổi (chỉ gửi tới các kết nối của tôi).
+      payload:
+        type: object
+        required: [type, data]
+        properties:
+          type: { const: user.nickname.updated }
+          data:
+            type: object
+            required: [userId, nickname]
+            properties:
+              userId: { type: string, format: uuid }
+              nickname:
+                type: string
+                nullable: true
+                description: '`null` khi biệt danh bị xóa.'
+      examples:
+        - payload:
+            type: user.nickname.updated
+            data: { userId: 3fa85f64-5717-4562-b3fc-2c963f66afa6, nickname: Bob lớp trưởng }
 
     # ===== CUỘC GỌI: client -> server =====
     CallInvite:
@@ -1566,9 +1728,75 @@ components:
           nullable: true
           allOf:
             - $ref: '#/components/schemas/CallSummary'
+        replyToMessageId: { type: integer, format: int64, nullable: true }
+        replyTo:
+          type: object
+          nullable: true
+          description: |
+            Trích tin được trả lời. `null` khi tin gốc đã bị xóa hẳn hoặc người xem vào nhóm sau tin gốc
+            (`replyToMessageId` vẫn giữ).
+          properties:
+            id: { type: integer, format: int64 }
+            sender:
+              type: object
+              nullable: true
+              allOf:
+                - $ref: '#/components/schemas/UserSummary'
+            type:
+              type: string
+              enum: [text, image, file, call]
+            content:
+              type: string
+              nullable: true
+              description: Tối đa 200 ký tự đầu; `null` nếu tin gốc đã thu hồi.
+            fileName: { type: string, nullable: true }
+            recalled: { type: boolean }
+            createdAt: { type: string, format: date-time }
+        forwarded: { type: boolean }
+        reactions:
+          type: array
+          items: { $ref: '#/components/schemas/MessageReaction' }
+        pinnedAt: { type: string, format: date-time, nullable: true }
+        pinnedBy: { type: string, format: uuid, nullable: true }
         recalled: { type: boolean }
         recalledAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
+    MessageReaction:
+      type: object
+      required: [emoji, userIds]
+      properties:
+        emoji:
+          type: string
+          enum: ['👍', '❤️', '😂', '😮', '😢', '😡']
+        userIds:
+          type: array
+          items: { type: string, format: uuid }
+    GroupPermissions:
+      type: object
+      description: Quyền của thành viên thường trong nhóm (Trưởng nhóm luôn có đủ quyền).
+      required: [editProfile, pinMessages, sendMessages]
+      properties:
+        editProfile: { type: boolean, description: Đổi tên / ảnh đại diện nhóm. }
+        pinMessages: { type: boolean, description: Ghim / bỏ ghim tin nhắn. }
+        sendMessages: { type: boolean, description: Gửi tin nhắn và tệp. }
+    ConversationPreferences:
+      type: object
+      description: Cài đặt riêng của từng người với một hội thoại (người khác không thấy).
+      required: [pinned, archived, muted, mutedUntil, clearedThroughMessageId]
+      properties:
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        muted: { type: boolean }
+        mutedUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: '`null` khi không tắt thông báo hoặc tắt đến khi bật lại.'
+        clearedThroughMessageId:
+          type: integer
+          format: int64
+          nullable: true
+          description: Đã xóa lịch sử phía tôi đến hết tin này.
     ConversationBrief:
       type: object
       description: Thông tin tóm tắt hội thoại. Để lấy đủ (`unreadCount`, `lastMessage`…) gọi `GET /conversations/{id}`.
@@ -1586,4 +1814,10 @@ components:
           allOf:
             - $ref: '#/components/schemas/UserPresence'
         memberCount: { type: integer }
+        memberPermissions:
+          type: object
+          nullable: true
+          description: Chỉ có ở nhóm; hội thoại 1-1 là `null`.
+          allOf:
+            - $ref: '#/components/schemas/GroupPermissions'
         createdAt: { type: string, format: date-time }

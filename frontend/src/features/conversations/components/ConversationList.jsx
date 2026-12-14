@@ -145,7 +145,7 @@ function ConversationMenu({ person, pinSet, onAction, onMute }) {
   </>;
 }
 
-export default function ConversationList({ people, contacts, pins, activeId, tab, filter, archived, onSelect, profileId, mobileAccount, historyFor, onAction, onMute, onNewGroup, onFilterChange, onToggleArchive, searchContacts, searchConversations, searchRevisions }) {
+export default function ConversationList({ people, contacts, pins, activeId, tab, filter, archived, onSelect, profileId, mobileAccount, historyFor, onAction, onMute, onNewGroup, onFilterChange, onToggleArchive, searchContacts, searchConversations, searchMessages, searchRevisions }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [searching, setSearching] = useState(false);
   const [category, setCategory] = useState('all');
@@ -247,7 +247,7 @@ export default function ConversationList({ people, contacts, pins, activeId, tab
     <div className="chat-contact-scroll">
       {searching ? <SidebarSearchResults query={search} category={category} people={people} contacts={contacts}
         recentIds={recentIds} historyFor={historyFor} onOpen={openSearchResult}
-        searchContacts={searchContacts} searchConversations={searchConversations} searchRevisions={searchRevisions} />
+        searchContacts={searchContacts} searchConversations={searchConversations} searchMessages={searchMessages} searchRevisions={searchRevisions} />
         : tab === 'calls' ? <div className="chat-empty-list"><Icon name="phone" /><h2>{t("Chưa có cuộc gọi")}</h2><p>{t("Lịch sử cuộc gọi sẽ xuất hiện ở đây.")}</p></div> : <>
         {pinned.length > 0 && <section>
           <h2 className="chat-list-label">{t("Đã ghim")}</h2>

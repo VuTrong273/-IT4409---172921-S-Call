@@ -1,9 +1,9 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import MenuSelect from '../../components/MenuSelect.jsx';
 import { Avatar } from '../conversations/components/ChatPrimitives.jsx';
 import ActionIcon from '../conversations/components/ConversationActionIcon.jsx';
-import { emptyDateFilter, matchesDateFilter } from '../conversations/components/ConversationFilters.jsx';
+import { emptyDateFilter } from '../conversations/components/ConversationFilters.jsx';
 import FriendsSearchBar from '../friends/components/FriendsSearchBar.jsx';
 import FriendsRowMenu from '../friends/components/FriendsRowMenu.jsx';
 import AccountStatus from './AccountStatus.jsx';
@@ -89,8 +89,12 @@ function AccountIdentity({ user }) {
   </div>;
 }
 
-function accountGivenName(user) {
-  return user.displayName?.trim().split(/\s+/).at(-1) || user.username || '';
+/** Khoảng ngày (YYYY-MM-DD, giờ máy người dùng) -> mốc ISO cho tham số from / to của API (tính cả hai đầu). */
+function dateRangeParams({ from, to }) {
+  return {
+    from: from ? new Date(`${from}T00:00:00`).toISOString() : '',
+    to: to ? new Date(`${to}T23:59:59.999`).toISOString() : '',
+  };
 }
 
 function accountActions(user, admins, onAction) {
@@ -169,36 +173,13 @@ export function AdminAccounts({ client, version, admins, onAction }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(pageSizes[0]);
   const deferredQuery = useDeferredValue(query);
-  const byName = sort !== '-createdAt';
   const { from, to } = dateFilter;
-  const hasDate = Boolean(from || to);
-  const useLocalPaging = byName || hasDate;
-  const requestPage = useLocalPaging ? 1 : page;
-  const requestSize = useLocalPaging ? null : pageSize;
-  const locale = adminLocale();
-  const load = useCallback((signal) => {
-    const filters = { q: deferredQuery.trim(), role: admins ? 'admin' : 'user', status, sort: '-createdAt' };
-    // The API does not filter by creation date or sort by given name.
-    return useLocalPaging ? loadAllAccounts(client, filters, signal) : client.users({ ...filters, page: requestPage, pageSize: requestSize }, signal);
-  }, [admins, client, deferredQuery, requestPage, requestSize, status, useLocalPaging]);
+  // Lọc theo ngày tạo và sắp xếp theo tên gọi (sort=givenName) do API xử lý
+  const load = useCallback((signal) => client.users({
+    q: deferredQuery.trim(), role: admins ? 'admin' : 'user', status, sort, page, pageSize, ...dateRangeParams({ from, to }),
+  }, signal), [admins, client, deferredQuery, from, page, pageSize, sort, status, to]);
   const result = useResource(load, version);
-  const matchingAccounts = useMemo(() => {
-    if (!useLocalPaging || !result.data) return null;
-    const accounts = result.data.filter((account) => matchesDateFilter(account.createdAt, { from, to }));
-    if (!byName) return accounts;
-    const collator = new Intl.Collator(locale);
-    const direction = sort === '-givenName' ? -1 : 1;
-    return accounts.sort((first, second) => direction * (
-      collator.compare(accountGivenName(first), accountGivenName(second)) ||
-      collator.compare(first.displayName || '', second.displayName || '') ||
-      collator.compare(first.username || '', second.username || '') || first.id.localeCompare(second.id)
-    ));
-  }, [byName, from, locale, result.data, sort, to, useLocalPaging]);
-  const data = matchingAccounts ? {
-    items: matchingAccounts.slice((page - 1) * pageSize, page * pageSize),
-    totalItems: matchingAccounts.length,
-    totalPages: Math.ceil(matchingAccounts.length / pageSize),
-  } : result.data;
+  const { data } = result;
   const totalPages = data?.totalPages;
   useEffect(() => {
     if (totalPages != null && page > Math.max(1, totalPages)) setPage(Math.max(1, totalPages));
@@ -259,9 +240,7 @@ export function AdminAudit({ client, version }) {
   const loadActors = useCallback((signal) => loadAuditActors(client, signal), [client]);
   const actors = useResource(loadActors, version);
   const load = useCallback((signal) => client.audit({
-    action, actorId, page, pageSize,
-    from: from ? new Date(`${from}T00:00:00`).toISOString() : '',
-    to: to ? new Date(`${to}T23:59:59.999`).toISOString() : '',
+    action, actorId, page, pageSize, ...dateRangeParams({ from, to }),
   }, signal), [action, actorId, client, from, page, pageSize, to]);
   const result = useResource(load, version);
   const { data } = result;

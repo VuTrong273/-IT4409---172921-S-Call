@@ -189,6 +189,19 @@ BEGIN
             crypt(gen_random_uuid()::text, gen_salt('bf', 4)), 'user', 'deleted',
             now() - interval '1 day', now() - interval '12 days');
 
+    -- Thông tin cá nhân (giới tính, ngày sinh, số điện thoại); thanhha để trống để demo "Chưa cập nhật"
+    UPDATE users AS u SET gender = v.gender, date_of_birth = v.dob::date, phone_number = v.phone
+      FROM (VALUES
+        (u_alice,   'female', '2004-03-12', '0912345678'),
+        (u_bob,     'male',   '2004-07-25', '0987654321'),
+        (u_charlie, 'male',   '2004-11-02', NULL),
+        (u_david,   'male',   '2003-09-18', NULL),
+        (u_eva,     'female', '2004-01-30', NULL),
+        (u_frank,   'male',   '2005-05-05', NULL),
+        (u_grace,   'female', '2004-12-24', NULL)
+      ) AS v(id, gender, dob, phone)
+     WHERE u.id = v.id;
+
     ------------------------------------------------------------------
     -- 2. KẾT BẠN, CHẶN
     ------------------------------------------------------------------
@@ -353,6 +366,14 @@ BEGIN
      WHERE conversation_id = c_btl AND user_id IN (u_alice, u_david);       -- minhanh còn 2 tin chưa đọc
     UPDATE conversation_members SET last_read_message_id = m_last_btl, last_read_at = now() - interval '1 hour'
      WHERE conversation_id = c_btl AND user_id IN (u_bob, u_charlie);
+    -- Trả lời, ghim, cảm xúc (gắn vào tin có sẵn, không thêm tin mới)
+    UPDATE messages SET reply_to_message_id = v_msg WHERE id = m_david_btl;            -- tuankiet trả lời tin gửi file PDF
+    UPDATE messages SET pinned_at = now() - interval '2 days', pinned_by = u_alice
+     WHERE id = m_alice_btl;                                                         -- Trưởng nhóm ghim tin chốt việc
+    INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES
+        (v_msg,       u_david, '👍', now() - interval '1 day 4 hours'),
+        (v_msg,       u_bob,   '👍', now() - interval '1 day 3 hours'),
+        (m_alice_btl, u_bob,   '❤️', now() - interval '2 days 4 hours');
 
     -- 5.5 Nhóm Lớp Công nghệ Web
     PERFORM pg_temp.seed_msg(c_web, u_bob,   'text', 'thầy vừa giao bài trên lớp buổi trc, m ko đi học ak', now() - interval '1 day');

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../../lib/api.js';
 import { listApi } from '../../../lib/listApi.js';
-import { getSession } from '../../../lib/session.js';
 
 const empty = { friends: [], incoming: [], outgoing: [], blocked: [] };
 
@@ -20,20 +19,20 @@ export default function useServerFriends() {
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [nicknames, setNicknames] = useState(() => {
-    try { return JSON.parse(localStorage.getItem(`scall-nicknames:${getSession()?.user.id}`)) ?? {}; }
-    catch { return {}; }
-  });
+  const [nicknames, setNicknames] = useState({});
   const pending = useRef(new Set());
   const refresh = () => setRevision((value) => value + 1);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    Promise.all(['/friends', '/friend-requests?direction=incoming', '/friend-requests?direction=outgoing', '/blocks']
-      .map((path) => listApi(path, signal)))
-      .then(([friends, incoming, outgoing, blocked]) => {
+    Promise.all([
+      ...['/friends', '/friend-requests?direction=incoming', '/friend-requests?direction=outgoing', '/blocks'].map((path) => listApi(path, signal)),
+      api('/users/me/nicknames', { signal }),
+    ])
+      .then(([friends, incoming, outgoing, blocked, saved]) => {
         if (signal.aborted) return;
+        setNicknames(Object.fromEntries(saved.items.map(({ userId, nickname }) => [userId, nickname])));
         setLists({
           friends: friends.map((user) => ({ ...user, relationship: 'friend' })),
           incoming: incoming.map((request) => requestContact(request, 'incoming')),
@@ -52,11 +51,28 @@ export default function useServerFriends() {
     return () => document.removeEventListener('visibilitychange', revalidate);
   }, []);
 
-  function setNickname(id, nickname) {
-    const next = { ...nicknames, [id]: nickname };
-    setNicknames(next);
-    try { localStorage.setItem(`scall-nicknames:${getSession()?.user.id}`, JSON.stringify(next)); }
-    catch { /* Storage unavailable. */ }
+  function receiveNickname({ userId, nickname }) {
+    setNicknames((current) => {
+      const next = { ...current };
+      if (nickname) next[userId] = nickname;
+      else delete next[userId];
+      return next;
+    });
+  }
+
+  /** Chuỗi rỗng: xóa biệt danh. Lỗi thì khôi phục giá trị cũ. */
+  async function setNickname(id, nickname) {
+    const value = nickname?.trim() ?? '';
+    const previous = nicknames[id];
+    receiveNickname({ userId: id, nickname: value });
+    try {
+      await api(`/users/${id}/nickname`, value ? { method: 'PUT', body: { nickname: value } } : { method: 'DELETE' });
+      return true;
+    } catch (failure) {
+      receiveNickname({ userId: id, nickname: previous });
+      setError(failure.message);
+      return false;
+    }
   }
 
   const withNickname = (user) => user && { ...user, nickname: nicknames[user.id] || '' };
@@ -149,7 +165,8 @@ export default function useServerFriends() {
 
   return {
     ...Object.fromEntries(Object.entries(lists).map(([key, users]) => [key, users.map(withNickname)])),
-    loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile, setNickname,
+    loading, error, searchRevision: revision, clearError: () => setError(''), refresh, receivePresence, searchUsers, searchFriends, getUser, loadUsers, loadProfile,
+    nicknames, setNickname, receiveNickname,
     isBlocked: (id) => directory.get(id)?.relationship === 'blocked',
     sendRequest: (person) => mutate(person.id, '/friend-requests', 'POST', { receiverId: person.id }, 'request_sent',
       { ...person, displayName: person.displayName || person.name }),

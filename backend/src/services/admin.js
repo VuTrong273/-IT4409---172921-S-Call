@@ -29,6 +29,9 @@ export const AUDIT_ACTIONS = [
   'admin.password_reset',
   'auth.super_admin_login',
 ];
+// Tên gọi = từ cuối của họ tên ("Nguyễn Minh Anh" -> "Anh"), so sánh theo thứ tự chữ cái tiếng Việt.
+const GIVEN_NAME = `regexp_replace(btrim(u.display_name), '^.*\\s', '') COLLATE "vi-x-icu"`;
+const FULL_NAME = `u.display_name COLLATE "vi-x-icu"`;
 const SORTS = {
   createdAt: 'u.created_at ASC',
   '-createdAt': 'u.created_at DESC',
@@ -36,6 +39,8 @@ const SORTS = {
   '-username': 'u.username DESC',
   lastSeenAt: 'u.last_seen_at ASC NULLS LAST',
   '-lastSeenAt': 'u.last_seen_at DESC NULLS LAST',
+  givenName: `${GIVEN_NAME} ASC, ${FULL_NAME} ASC, u.username ASC`,
+  '-givenName': `${GIVEN_NAME} DESC, ${FULL_NAME} DESC, u.username DESC`,
 };
 export const SORT_KEYS = Object.keys(SORTS);
 const AVATAR_BUCKET = config.minio.bucketAvatars;
@@ -47,7 +52,8 @@ const invalidState = (message) => new AppError(409, 'INVALID_STATE', message);
 // ---------------------------------------------------------------------------
 // Serializer (openapi: AdminUser, AuditLog)
 // ---------------------------------------------------------------------------
-const ADMIN_USER_COLUMNS = `u.id, u.email, u.username, u.display_name, u.bio, u.avatar_object_key, u.role, u.status,
+const ADMIN_USER_COLUMNS = `u.id, u.email, u.username, u.display_name, u.bio, u.gender, u.date_of_birth, u.phone_number,
+  u.avatar_object_key, u.role, u.status,
   u.created_at, u.last_seen_at, u.banned_at, u.ban_reason, u.deleted_at`;
 
 function adminUser(row) {
@@ -104,9 +110,24 @@ export async function getStats() {
   };
 }
 
-export async function listUsers({ q, role, status, sort = '-createdAt' }, pagination) {
+/**
+ * Mốc `to` tính cả hai đầu: API trả thời điểm tới mili giây, còn cột lưu tới micro giây, nên so sánh
+ * `< to + 1 ms` để bản ghi có đúng `createdAt = to` vẫn khớp.
+ */
+const throughMs = (param) => `(${param}::timestamptz + interval '1 millisecond')`;
+
+/** `from` / `to`: khoảng thời điểm tạo tài khoản (ISO 8601, tính cả hai đầu). */
+export async function listUsers({ q, role, status, from, to, sort = '-createdAt' }, pagination) {
   const where = [];
   const params = [];
+  if (from) {
+    params.push(from);
+    where.push(`u.created_at >= $${params.length}`);
+  }
+  if (to) {
+    params.push(to);
+    where.push(`u.created_at < ${throughMs(`$${params.length}`)}`);
+  }
   if (q) {
     params.push(`%${escapeLike(q)}%`);
     const p = `$${params.length}`;
@@ -183,7 +204,8 @@ async function anonymize(db, target) {
     `UPDATE users
         SET email = 'deleted_' || replace(id::text, '-', '') || '@deleted.invalid',
             username = 'deleted_' || replace(id::text, '-', ''),
-            display_name = $2, bio = NULL, avatar_object_key = NULL, password_hash = $3,
+            display_name = $2, bio = NULL, gender = NULL, date_of_birth = NULL, phone_number = NULL,
+            avatar_object_key = NULL, password_hash = $3,
             status = 'deleted', deleted_at = now(), banned_at = NULL, banned_by = NULL, ban_reason = NULL
       WHERE id = $1`,
     [target.id, DELETED_NAME, passwordHash]
@@ -300,7 +322,7 @@ export async function listAuditLogs({ action, actorId, from, to }, pagination) {
   if (action) add('l.action = ?', action);
   if (actorId) add('l.actor_id = ?', actorId);
   if (from) add('l.created_at >= ?', from);
-  if (to) add('l.created_at <= ?', to);
+  if (to) add(`l.created_at < ${throughMs('?')}`, to);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const [list, count] = await Promise.all([
     query(

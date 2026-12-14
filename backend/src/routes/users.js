@@ -16,24 +16,26 @@ usersRouter.get(
   asyncHandler(async (req, res) => res.json(await users.getMe(req.auth.userId)))
 );
 
-// PATCH /users/me  { displayName?, bio? }
+const PROFILE_FIELDS = ['displayName', 'bio', 'gender', 'dateOfBirth', 'phoneNumber'];
+
+// PATCH /users/me  { displayName?, bio?, gender?, dateOfBirth?, phoneNumber? }  (null hoặc '' = xóa trường tùy chọn)
 usersRouter.patch(
   '/me',
   asyncHandler(async (req, res) => {
     const body = requireObjectBody(req.body);
     const v = createValidator();
-    if (body.displayName === undefined && body.bio === undefined) {
-      v.fail('displayName', 'Cần ít nhất một trường displayName hoặc bio');
+    if (PROFILE_FIELDS.every((field) => body[field] === undefined)) {
+      v.fail('displayName', `Cần ít nhất một trường: ${PROFILE_FIELDS.join(', ')}`);
     }
-    const displayName = body.displayName === undefined ? undefined : v.displayName(body.displayName);
-    let bio;
-    if (body.bio === null) bio = null;
-    else if (body.bio !== undefined) {
-      bio = v.string(body.bio, 'bio', { required: false, max: 255, label: 'giới thiệu' });
-      if (bio === '') bio = null;
-    }
+    const changes = {
+      displayName: body.displayName === undefined ? undefined : v.displayName(body.displayName),
+      bio: v.optional(body.bio, (bio) => v.string(bio, 'bio', { required: false, max: 255, label: 'giới thiệu' }) || null),
+      gender: v.gender(body.gender),
+      dateOfBirth: v.dateOfBirth(body.dateOfBirth),
+      phoneNumber: v.phoneNumber(body.phoneNumber),
+    };
     v.done();
-    res.json(await users.updateMe(req.auth.userId, { displayName, bio }));
+    res.json(await users.updateMe(req.auth.userId, changes));
   })
 );
 
@@ -80,6 +82,37 @@ usersRouter.post(
     const password = v.password(body.password);
     v.done();
     await users.deactivate(req.auth, password);
+    res.status(204).end();
+  })
+);
+
+// GET /users/me/nicknames  (biệt danh mình đã đặt cho người khác)
+usersRouter.get(
+  '/me/nicknames',
+  requireRole('user'),
+  asyncHandler(async (req, res) => res.json({ items: await users.listNicknames(req.auth.userId) }))
+);
+
+// PUT /users/{userId}/nickname  { nickname }  |  DELETE /users/{userId}/nickname
+usersRouter.put(
+  '/:userId/nickname',
+  requireRole('user'),
+  asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.userId)) throw errors.notFound('Không tìm thấy người dùng');
+    const body = requireObjectBody(req.body);
+    const v = createValidator();
+    const nickname = v.string(body.nickname, 'nickname', { min: 1, max: 100, label: 'biệt danh' });
+    v.done();
+    res.json(await users.setNickname(req.auth.userId, req.params.userId.toLowerCase(), nickname));
+  })
+);
+
+usersRouter.delete(
+  '/:userId/nickname',
+  requireRole('user'),
+  asyncHandler(async (req, res) => {
+    if (!isUuid(req.params.userId)) throw errors.notFound('Không tìm thấy người dùng');
+    await users.setNickname(req.auth.userId, req.params.userId.toLowerCase(), null);
     res.status(204).end();
   })
 );

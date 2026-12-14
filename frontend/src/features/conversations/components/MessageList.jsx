@@ -42,7 +42,7 @@ function MessageContent({ message, onImage, onCallAgain, time, imageRef }) {
   return <p className="chat-bubble">{message.text}{time}</p>;
 }
 
-function MessageRow({ active, message, reply, avatarContact, onProfile, onImage, onAction, onJump, onCallAgain, canReply, canPin, highlighted, showTime, readers }) {
+function MessageRow({ active, message, reply, lastPart, avatarContact, onProfile, onImage, onAction, onJump, onCallAgain, canReply, canPin, highlighted, showTime, readers }) {
   const rowRef = useRef(null);
   const imageRef = useRef(null);
   const press = useRef(null);
@@ -102,7 +102,7 @@ function MessageRow({ active, message, reply, avatarContact, onProfile, onImage,
         <div className="chat-message-line">
           <div className="chat-message-bubble-wrap">
             <MessageContent message={message} onImage={onImage} onCallAgain={onCallAgain} time={timeInBubble ? time : null} imageRef={imageRef} />
-            {!message.recalled && message.kind !== 'call' && <MessageReaction message={message} onAction={onAction} touchOpen={touchOpen} />}
+            {!message.recalled && message.kind !== 'call' && lastPart && <MessageReaction message={message} onAction={onAction} touchOpen={touchOpen} />}
           </div>
           <MessageActions message={message} onAction={onAction} canReply={canReply} canPin={canPin} imageRef={imageRef} />
         </div>
@@ -207,7 +207,7 @@ export default function MessageList({ active, history, searchOpen, jumpTarget, o
         return <Fragment key={message.id}>
           {(index === 0 || day(history[index - 1]) !== messageDay) && <div className="chat-date-separator"><span>{messageDay}</span></div>}
           {message.id === unreadMessageId && <div className="chat-unread-divider" ref={unreadDivider}><span>{t("Tin nhắn chưa đọc")}</span></div>}
-          <MessageRow active={active} message={message} reply={messagesById.get(message.replyToId)}
+          <MessageRow active={active} message={message} reply={messagesById.get(message.replyToId) ?? message.reply} lastPart={message.serverId == null || lastPart}
             avatarContact={startsGroup && !message.mine && message.callDirection !== 'outgoing' ? senderContact(message) : undefined} onProfile={onProfile}
             onImage={onImage} onAction={onAction} onJump={onJump} onCallAgain={onCallAgain} canReply={canReply} canPin={canPin}
             highlighted={highlightedId === message.id} showTime={!continuesGroup} readers={readers} />

@@ -84,15 +84,50 @@ conversationsRouter.get(
   })
 );
 
-// PATCH /conversations/{id}  { name }
+// PATCH /conversations/{id}  { name?, memberPermissions?: { editProfile?, pinMessages?, sendMessages? } }
 conversationsRouter.patch(
   '/:conversationId',
   asyncHandler(async (req, res) => {
     const body = requireObjectBody(req.body);
     const v = createValidator();
-    const name = v.string(body.name, 'name', { min: 1, max: 100, label: 'tên nhóm' });
+    if (body.name === undefined && body.memberPermissions === undefined) {
+      v.fail('name', 'Cần ít nhất một trường name hoặc memberPermissions');
+    }
+    const name = body.name === undefined ? undefined : v.string(body.name, 'name', { min: 1, max: 100, label: 'tên nhóm' });
+    let memberPermissions;
+    if (body.memberPermissions !== undefined) {
+      const value = body.memberPermissions;
+      const keys = value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value) : null;
+      if (!keys?.length || keys.some((key) => !conversations.PERMISSION_KEYS.includes(key) || typeof value[key] !== 'boolean')) {
+        v.fail('memberPermissions', `memberPermissions gồm các trường boolean: ${conversations.PERMISSION_KEYS.join(', ')}`);
+      } else memberPermissions = value;
+    }
     v.done();
-    res.json(await conversations.renameGroup(req.auth.userId, req.params.conversationId, name));
+    res.json(await conversations.updateGroup(req.auth.userId, req.params.conversationId, { name, memberPermissions }));
+  })
+);
+
+// PATCH /conversations/{id}/preferences  { pinned?, archived?, muted?, mutedUntil? }  (cài đặt riêng của người dùng)
+conversationsRouter.patch(
+  '/:conversationId/preferences',
+  asyncHandler(async (req, res) => {
+    const body = requireObjectBody(req.body);
+    const v = createValidator();
+    const fields = ['pinned', 'archived', 'muted'];
+    if (fields.every((field) => body[field] === undefined)) v.fail('pinned', `Cần ít nhất một trường: ${fields.join(', ')}`);
+    for (const field of fields) {
+      if (body[field] !== undefined && typeof body[field] !== 'boolean') v.fail(field, `${field} phải là true hoặc false`);
+    }
+    let mutedUntil;
+    if (body.mutedUntil !== undefined && body.mutedUntil !== null) {
+      const time = typeof body.mutedUntil === 'string' ? Date.parse(body.mutedUntil) : NaN;
+      if (body.muted !== true) v.fail('mutedUntil', 'mutedUntil chỉ dùng cùng muted = true');
+      else if (!Number.isFinite(time) || time <= Date.now()) v.fail('mutedUntil', 'mutedUntil phải là thời điểm trong tương lai (ISO 8601)');
+      else mutedUntil = new Date(time).toISOString();
+    }
+    v.done();
+    const { pinned, archived, muted } = body;
+    res.json(await conversations.updatePreferences(req.auth.userId, req.params.conversationId, { pinned, archived, muted, mutedUntil }));
   })
 );
 
