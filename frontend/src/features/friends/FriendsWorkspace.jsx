@@ -40,7 +40,7 @@ function normalizeName(value = '') {
   return value.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd');
 }
 
-export default function FriendsWorkspace({ model, profileId, mobileAccount, groups, searchGroups, groupSearchRevision, query, onQueryChange: setQuery, onOpenGroup, onGroupProfile, onMessage, onNotice, onProfile, onRename }) {
+export default function FriendsWorkspace({ model, profileId, mobileAccount, groups, groupsLoading, searchGroups, groupSearchRevision, query, onQueryChange: setQuery, onOpenGroup, onGroupProfile, onMessage, onNotice, onProfile, onRename }) {
   const [params, setParams] = useSearchParams();
   const selectedView = views.find((item) => item.id === params.get('section'));
   const view = selectedView?.id ?? 'all';
@@ -73,7 +73,7 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
     if (isSearch) return model.searchUsers(value, signal);
     return isGroups ? searchGroups(value, signal, 'group') : model.searchFriends(value, signal);
   }, isGroups ? groupSearchRevision : view === 'all' ? model.searchRevision : undefined);
-  const searchPending = serverResults.pending;
+  const loading = serverResults.pending || (isGroups ? groupsLoading : !isSearch && model.loading);
   const localItems = collections[view] ?? [];
   const catalog = remoteView && serverKeyword ? new Map(serverResults.items.map((item) => [item.id, item])) : null;
   const matchedList = localItems.filter((user) =>
@@ -97,7 +97,7 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
   const sections = new Map();
   for (const user of matches) {
     const initial = normalizeName((user.nickname || user.displayName || user.name).trim())[0]?.toUpperCase();
-    const label = view === 'all' ? (/^[A-Z]$/.test(initial) ? initial : '#') : '';
+    const label = canSort ? (/^[A-Z]$/.test(initial) ? initial : '#') : '';
     if (!sections.has(label)) sections.set(label, []);
     sections.get(label).push(user);
   }
@@ -195,7 +195,7 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
           </div>
           {idleSearch && <h3 className="friends-results-count">{t("Tìm kiếm gần đây")}</h3>}
           {idleSearch && matches.length === 0 && <p className="friends-recent-empty">{t("Chưa có tìm kiếm gần đây.")}</p>}
-          {!idleSearch && <p className="friends-results-count" role="status">{searchPending || (model.loading && !isSearch && !isGroups) ? t("Đang tải…")
+          {!idleSearch && <p className="friends-results-count" role="status">{loading ? t("Đang tải…")
             : <>{matches.length} {isSearch ? t("kết quả") : isGroups ? t("nhóm") : view === 'all' ? t("bạn bè") : view === 'blocked' ? t("tài khoản đã chặn") : t("lời mời")}{isSearch && <> {t("cho “{#}”", keyword)}</>}</>}</p>}
           {matches.length > 0 ? [...sections].map(([label, users]) => <section className="friends-user-section" key={label}>
             {label && <h3>{label}</h3>}
@@ -217,7 +217,7 @@ export default function FriendsWorkspace({ model, profileId, mobileAccount, grou
                 onProfile={(person, confirmation) => { if (!confirmation) rememberUser(person); onProfile(person, confirmation); }} onRename={setRenaming}
                 onSend={send} onAccept={accept} onReject={reject} onCancel={cancel} onUnblock={() => model.unblockUser(user.id)} />)}
             </div>
-          </section>) : !idleSearch && !searchPending && !serverResults?.error && !(model.loading && !isSearch && !isGroups) && <div className="friends-empty-state">
+          </section>) : !idleSearch && !loading && !serverResults.error && <div className="friends-empty-state">
             <span className="friends-empty-icon"><FriendIcon name={isSearch ? 'search' : view === 'all' ? 'users' : view} /></span>
             <h3>{t(emptyTitle)}</h3><p>{t(emptyDescription)}</p>
             {view === 'all' && !query && <button type="button" className="friends-button friends-button-primary" onClick={() => changeView('search')}>{t("Tìm bạn")}</button>}

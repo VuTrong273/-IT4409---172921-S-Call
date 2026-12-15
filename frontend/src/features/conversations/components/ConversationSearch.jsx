@@ -61,7 +61,7 @@ export default function ConversationSearch({ active, history, profile, query, on
   const { options: senderOptions, getSender } = getConversationSenders(active, profile, candidates);
   const hasFilter = Boolean(query.trim() || sender || dateFilter.from || dateFilter.to);
   const matches = hasFilter ? candidates.filter((message) => {
-    if (message.recalled || (query.trim() && !messageMatches(message, query))) return false;
+    if (message.recalled || message.kind === 'system' || (query.trim() && !messageMatches(message, query))) return false;
     if (sender && getSender(message).key !== sender) return false;
     return matchesDateFilter(message.createdAt, dateFilter);
   }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) : [];

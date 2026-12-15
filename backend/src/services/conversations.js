@@ -7,7 +7,7 @@ import { verifyUnlockToken } from '../lib/tokens.js';
 import { hub } from '../realtime/hub.js';
 import { avatarUrl } from '../storage.js';
 import { visibleTo } from '../lib/visibility.js';
-import { forViewer, loadMessagesByIds } from './messages.js';
+import { deliverNewMessage, forViewer, loadMessagesByIds } from './messages.js';
 import { putAvatarObject, removeObjectQuietly } from './users.js';
 
 // Hội thoại 1-1 và nhóm.
@@ -327,9 +327,6 @@ export async function openDirect(userId, peerId) {
     );
     if (blocked[0]) throw errors.forbidden('Không thể trò chuyện vì một trong hai người đã chặn người kia', 'USER_BLOCKED');
 
-    if (!(await areFriends(db, userId, [peerId])).has(peerId)) {
-      throw errors.forbidden('Chỉ nhắn tin được với bạn bè');
-    }
     return ensureDirectConversation(db, userId, peerId, userId);
   });
 
@@ -552,7 +549,17 @@ export async function removeMember(userId, conversationId, targetId) {
       );
       newAdminId = rows[0].user_id;
     }
-    return { deleted: false, newAdminId, remaining };
+    let leaveMessage;
+    if (leaving) {
+      const { rows } = await db.query(
+        `INSERT INTO messages (conversation_id, type, content)
+         SELECT $1, 'group_leave', display_name FROM users WHERE id = $2 AND status <> 'deleted'
+         RETURNING id`,
+        [conversationId, targetId]
+      );
+      if (rows.length) [leaveMessage] = await loadMessagesByIds([rows[0].id], db);
+    }
+    return { deleted: false, newAdminId, remaining, leaveMessage };
   });
 
   const event = {
@@ -562,6 +569,11 @@ export async function removeMember(userId, conversationId, targetId) {
     newAdminId: outcome.newAdminId ?? null,
   };
   hub.sendToUsers([...outcome.remaining, targetId], 'conversation.member.removed', event);
+  if (outcome.leaveMessage) {
+    await deliverNewMessage(outcome.leaveMessage).catch((err) =>
+      console.error('[conversation] lỗi phát tin rời nhóm:', err.message)
+    );
+  }
 
   if (outcome.deleted) {
     await Promise.all(outcome.files.map((f) => removeObjectQuietly(f.bucket, f.object_key)));

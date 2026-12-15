@@ -440,7 +440,7 @@ export async function listMessages(member, { before, after, limit }) {
 export async function searchMessages(member, { q, before, limit }) {
   const { params, where: scope } = memberScope(member);
   params.push(`%${escapeLike(q)}%`);
-  let where = `${scope} AND m.recalled_at IS NULL AND m.content IS NOT NULL AND m.content ILIKE $${params.length} ESCAPE '\\'`;
+  let where = `${scope} AND m.recalled_at IS NULL AND m.type <> 'group_leave' AND m.content ILIKE $${params.length} ESCAPE '\\'`;
   if (before) {
     params.push(before);
     where += ` AND m.id < $${params.length}`;
@@ -460,7 +460,7 @@ export async function searchMessages(member, { q, before, limit }) {
  */
 export async function searchAllMessages(userId, { q, kind, before, limit }) {
   const params = [userId, `%${escapeLike(q)}%`];
-  const byText = `m.content ILIKE $2 ESCAPE '\\'`;
+  const byText = `(m.type <> 'group_leave' AND m.content ILIKE $2 ESCAPE '\\')`;
   const byFile = `EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.deleted_at IS NULL
                           AND a.original_name ILIKE $2 ESCAPE '\\')`;
   const match = kind === 'text' ? byText : kind === 'file' ? byFile : `(${byText} OR ${byFile})`;
@@ -554,7 +554,7 @@ async function loadVisibleMessage(db, userId, messageId, canRead, { lock = false
 async function isVisibleTo(db, member, messageId, { notRecalled = false } = {}) {
   const { rows } = await db.query(
     `SELECT 1 FROM messages m
-      WHERE m.id = $1 AND m.conversation_id = $2${notRecalled ? ' AND m.recalled_at IS NULL' : ''}
+      WHERE m.id = $1 AND m.conversation_id = $2${notRecalled ? " AND m.recalled_at IS NULL AND m.type <> 'group_leave'" : ''}
         AND ${visibleTo('m', { joined: '$3', cleared: '$4', user: '$5' })}`,
     [messageId, member.conversation_id, member.joined_at, member.cleared_message_id, member.user_id]
   );
@@ -608,6 +608,7 @@ async function updateSharedMessage(userId, messageId, canRead, apply) {
   const outcome = await withTransaction(async (db) => {
     const { msg, member } = await loadVisibleMessage(db, userId, messageId, canRead, { lock: true });
     if (msg.recalled_at) throw recalledError();
+    if (msg.type === 'group_leave') throw new AppError(409, 'INVALID_STATE', 'Không thể thay đổi tin nhắn hệ thống');
     if (member.type === 'direct') await assertDirectOpen(db, msg.conversation_id, userId);
     return { changed: await apply(db, msg, member), member };
   });

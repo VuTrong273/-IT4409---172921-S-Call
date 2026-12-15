@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api.js';
 import { isValidAccountIdentifier, isValidNewPassword, isValidUsername } from '../../../lib/authValidation.js';
+import { normalizePhone, phonePattern } from '../../../lib/phoneValidation.js';
 import { useAuth } from '../../../app/providers/AuthProvider.jsx';
 
 function apiErrorMessage(error) {
@@ -19,7 +20,9 @@ export default function useAuthForm(mode) {
   const isRegister = mode === 'register';
   const navigate = useNavigate();
   const { signIn } = useAuth();
-  const [values, setValues] = useState({ email: '', username: '', displayName: '', identifier: '', password: '' });
+  const [values, setValues] = useState({
+    email: '', username: '', displayName: '', identifier: '', password: '', confirmPassword: '', dateOfBirth: '', phoneNumber: '',
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -29,8 +32,17 @@ export default function useAuthForm(mode) {
   const email = values.email.trim();
   const displayName = values.displayName.trim();
   const username = values.username.trim();
+  const { dateOfBirth } = values;
+  const today = new Date();
+  const latestBirthDate = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+    .map((part) => String(part).padStart(2, '0')).join('-');
+  const birthDateValid = !dateOfBirth || (/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) && dateOfBirth >= '1900-01-01' && dateOfBirth <= latestBirthDate);
+  const phoneNumber = normalizePhone(values.phoneNumber);
+  const phoneValid = !phoneNumber || phonePattern.test(phoneNumber);
+  const passwordsMatch = values.password === values.confirmPassword;
+  const confirmPasswordError = values.confirmPassword && !passwordsMatch ? 'Mật khẩu nhập lại chưa khớp.' : '';
   const canRegister = Boolean(displayName && email.includes('@') && isValidAccountIdentifier(email)
-    && isValidUsername(username) && isValidNewPassword(values.password));
+    && isValidUsername(username) && isValidNewPassword(values.password) && passwordsMatch && birthDateValid && phoneValid);
   const update = (key) => (event) => {
     const { value } = event.target;
     setValues((current) => ({ ...current, [key]: value }));
@@ -58,7 +70,10 @@ export default function useAuthForm(mode) {
     setBusy(true);
     try {
       const body = isRegister
-        ? { email, username, displayName, password: values.password }
+        ? {
+          email, username, displayName, password: values.password,
+          ...(dateOfBirth && { dateOfBirth }), ...(phoneNumber && { phoneNumber }),
+        }
         : { identifier: values.identifier.trim(), password: values.password };
       const result = await api(isRegister ? '/auth/register' : '/auth/login', { method: 'POST', body });
       signIn(result);
@@ -71,5 +86,8 @@ export default function useAuthForm(mode) {
     }
   }
 
-  return { values, update, submit, busy, error, setError, passwordError, canSignIn, canRegister, identifierValid };
+  return {
+    values, update, submit, busy, error, setError, passwordError, confirmPasswordError, canSignIn, canRegister,
+    identifierValid, latestBirthDate, birthDateValid, phoneValid,
+  };
 }

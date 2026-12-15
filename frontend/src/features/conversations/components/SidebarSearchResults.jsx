@@ -1,4 +1,5 @@
 import { translateWorkspace as t, workspaceLocale } from '../workspaceLanguage.js';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { Avatar } from './ChatPrimitives.jsx';
 import ActionIcon from './ConversationActionIcon.jsx';
 import { matchFriend } from '../chatModel.js';
@@ -26,9 +27,19 @@ export default function SidebarSearchResults({ query, category, people, contacts
   const showsMessages = category in messageKinds;
   const remoteContacts = useLiveSearch(searchContacts && showsContacts ? 'contacts' : null, usernameQuery, searchContacts, searchRevisions?.contacts);
   const remoteConversations = useLiveSearch(searchConversations && category === 'all' ? 'conversations' : null, usernameQuery, searchConversations, searchRevisions?.conversations);
-  // Server tìm trong mọi hội thoại (kể cả tin chưa tải về); bản demo chỉ lọc lịch sử đã có
   const remoteMessages = useLiveSearch(searchMessages && showsMessages ? `messages:${category}` : null, query,
-    (value, signal) => searchMessages(value, signal, messageKinds[category]), searchRevisions?.conversations);
+    (value, signal, before) => searchMessages(value, signal, messageKinds[category], before), searchRevisions?.conversations);
+  const pageEnd = useRef(null);
+  const loadNextPage = useEffectEvent(remoteMessages.loadMore);
+  useEffect(() => {
+    const marker = pageEnd.current;
+    if (!marker || !remoteMessages.hasMore || remoteMessages.loadingMore || remoteMessages.pageError) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadNextPage();
+    }, { root: marker.closest('.chat-contact-scroll'), rootMargin: '0px 0px 80px 0px' });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, [category, query, remoteMessages.hasMore, remoteMessages.loadingMore, remoteMessages.pageError, remoteMessages.items.length]);
   const pending = remoteContacts.pending || remoteConversations.pending || remoteMessages.pending;
   const error = remoteContacts.error || remoteConversations.error || remoteMessages.error;
   const directory = new Map(contacts.map((person) => [person.id, person]));
@@ -72,7 +83,8 @@ export default function SidebarSearchResults({ query, category, people, contacts
   }
   if (showsMessages && searchMessages) {
     const conversations = new Map(people.map((person) => [person.id, person]));
-    for (const { conversationId, message } of remoteMessages.items) {
+    const uniqueMessages = new Map(remoteMessages.items.map((entry) => [`${entry.conversationId}:${entry.message.id}`, entry]));
+    for (const { conversationId, message } of uniqueMessages.values()) {
       const conversation = conversations.get(conversationId);
       if (conversation) results[message.kind === 'file' || message.kind === 'image' ? 'files' : 'messages'].push({ conversation, message });
     }
@@ -95,7 +107,7 @@ export default function SidebarSearchResults({ query, category, people, contacts
   }
 
   const sections = Object.entries(results).filter(([, items]) => items.length);
-  if (!sections.length && !error) return <p className="chat-empty-list" role="status">{t(pending ? "Đang tải…" : "Không tìm thấy kết quả phù hợp.")}</p>;
+  if (!sections.length && !error && !remoteMessages.hasMore) return <p className="chat-empty-list" role="status">{t(pending ? "Đang tải…" : "Không tìm thấy kết quả phù hợp.")}</p>;
 
   const content = sections.map(([section, items]) => <section key={section}>
     <h2 className="chat-list-label">{t(sectionTitles[section])}</h2>
@@ -118,5 +130,11 @@ export default function SidebarSearchResults({ query, category, people, contacts
   return <>
     {error && <p className="chat-empty-list" role="alert">{error}</p>}
     {content}
+    {remoteMessages.loadingMore && <p className="chat-empty-list" role="status">{t("Đang tải…")}</p>}
+    {remoteMessages.pageError && <div className="chat-empty-list">
+      <p role="alert">{remoteMessages.pageError}</p>
+      <button type="button" className="chat-dialog-cancel" onClick={remoteMessages.loadMore}>{t("Thử lại")}</button>
+    </div>}
+    {remoteMessages.hasMore && <div ref={pageEnd} className="h-px" aria-hidden="true" />}
   </>;
 }

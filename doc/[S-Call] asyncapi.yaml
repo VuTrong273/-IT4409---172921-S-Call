@@ -1718,7 +1718,7 @@ components:
             - $ref: '#/components/schemas/UserSummary'
         type:
           type: string
-          enum: [text, image, file, call]
+          enum: [text, image, file, call, group_leave]
         content: { type: string, nullable: true }
         attachments:
           type: array

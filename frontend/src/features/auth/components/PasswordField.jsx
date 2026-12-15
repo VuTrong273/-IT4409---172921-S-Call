@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 
-export default function PasswordField({ value, onChange, label, autoComplete, error, showLabel = false, t }) {
+export default function PasswordField({ value, onChange, label, name = 'password', autoComplete, error, showLabel = false, t }) {
   const [visible, setVisible] = useState(false);
   const inputId = useId();
   const errorId = `${inputId}-error`;
@@ -14,7 +14,7 @@ export default function PasswordField({ value, onChange, label, autoComplete, er
     <label htmlFor={inputId} className={showLabel ? 'auth-label' : 'auth-visually-hidden'}>{label}</label>
     <div className="auth-password-control">
       <input
-        id={inputId} name="password" autoCapitalize="none" spellCheck={false}
+        id={inputId} name={name} autoCapitalize="none" spellCheck={false}
         className="auth-input auth-password-input"
         type={visible && value ? 'text' : 'password'} value={value} onChange={handleChange}
         autoComplete={autoComplete} placeholder={label} aria-invalid={!!error}

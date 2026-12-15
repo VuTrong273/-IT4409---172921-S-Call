@@ -6,7 +6,8 @@ import SidebarSearchResults, { sidebarSearchTabs } from './SidebarSearchResults.
 import { filterConversations, muteDeadline, muteOptions } from '../chatModel.js';
 
 function ConversationItem({ person, selected, friendsOnly, onSelect }) {
-  return <button type="button" className={`chat-person ${selected ? 'is-selected' : ''}`} onClick={() => onSelect(person)} aria-current={selected ? 'true' : undefined}>
+  const hasUnread = !friendsOnly && person.unread > 0;
+  return <button type="button" className={`chat-person${selected ? ' is-selected' : ''}${hasUnread ? ' has-unread' : ''}`} onClick={() => onSelect(person)} aria-current={selected ? 'true' : undefined}>
     <Avatar contact={person} />
     <span className="chat-person-copy">
       <span className="chat-person-top">
@@ -20,7 +21,7 @@ function ConversationItem({ person, selected, friendsOnly, onSelect }) {
       </span>
       <span className="chat-person-bottom">
         <span>{friendsOnly ? t("Đang hoạt động") : person.preview}</span>
-        {person.unread > 0 && !friendsOnly && <span className="chat-unread" aria-label={t("{#} tin chưa đọc", person.unread)}>{person.unread}</span>}
+        {hasUnread && <span className="chat-unread" aria-label={t("{#} tin chưa đọc", person.unread)}>{person.unread}</span>}
       </span>
     </span>
   </button>;
