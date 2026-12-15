@@ -9,7 +9,9 @@ import './RegisterPage.css';
 
 export default function RegisterPage() {
   const { language, setLanguage, t } = useLoginLanguage(true, true);
-  const { values, update, submit, busy, error, passwordError, canRegister } = useAuthForm('register');
+  const {
+    values, update, submit, busy, error, passwordError, confirmPasswordError, canRegister, latestBirthDate, birthDateValid, phoneValid,
+  } = useAuthForm('register');
 
   return <div className="auth-page auth-register">
     <main className="register-main">
@@ -35,8 +37,25 @@ export default function RegisterPage() {
               <input id="register-username" name="username" className="auth-input" value={values.username} onChange={update('username')} autoComplete="username" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={30} pattern={usernamePattern} aria-describedby="register-username-hint" required placeholder={t('Tên đăng nhập')} />
               <p id="register-username-hint" className="auth-field-hint">{t('3–30 ký tự, gồm chữ cái, số, dấu chấm hoặc gạch dưới.')}</p>
             </div>
+            <div className="auth-field">
+              <label htmlFor="register-birth-date" className="auth-label">{t('Ngày sinh (không bắt buộc)')}</label>
+              <input id="register-birth-date" name="dateOfBirth" type="date" className="auth-input" value={values.dateOfBirth}
+                onChange={update('dateOfBirth')} min="1900-01-01" max={latestBirthDate} autoComplete="bday"
+                aria-invalid={!birthDateValid} aria-describedby={birthDateValid ? undefined : 'register-birth-date-error'} />
+              {!birthDateValid && <p className="auth-field-error" id="register-birth-date-error">{t('Ngày sinh phải từ 01/01/1900 đến hôm nay.')}</p>}
+            </div>
+            <div className="auth-field">
+              <label htmlFor="register-phone" className="auth-label">{t('Số điện thoại (không bắt buộc)')}</label>
+              <input id="register-phone" name="phoneNumber" type="tel" className="auth-input" value={values.phoneNumber}
+                onChange={update('phoneNumber')} inputMode="tel" autoComplete="tel" maxLength={20} placeholder={t('Số điện thoại')}
+                aria-invalid={!phoneValid} aria-describedby={phoneValid ? undefined : 'register-phone-error'} />
+              {!phoneValid && <p className="auth-field-error" id="register-phone-error">{t('Số điện thoại cần 8–15 chữ số, có thể bắt đầu bằng +.')}</p>}
+            </div>
             <PasswordField showLabel t={t} label={t('Mật khẩu')} value={values.password} onChange={update('password')} autoComplete="new-password" error={passwordError ? t(passwordError) : undefined} />
             <p className="auth-password-hint">{t('8–72 ký tự, gồm ít nhất một chữ cái và một chữ số.')}</p>
+            <PasswordField showLabel t={t} label={t('Nhập lại mật khẩu')} name="confirmPassword"
+              value={values.confirmPassword} onChange={update('confirmPassword')} autoComplete="new-password"
+              error={confirmPasswordError ? t(confirmPasswordError) : undefined} />
             {error && <div role="alert" className="auth-error">{t(error)}</div>}
             <button type="submit" disabled={busy || !canRegister} className="auth-button auth-button-primary register-submit">{busy ? t('Đang xử lý...') : t('Tạo tài khoản')}</button>
           </form>

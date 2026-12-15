@@ -1,10 +1,9 @@
 import { translateWorkspace as t } from '../../conversations/workspaceLanguage.js';
 import { useState } from 'react';
 import ProfileAvatarEditor from './ProfileAvatarEditor.jsx';
+import { normalizePhone, phonePattern } from '../../../lib/phoneValidation.js';
 
 const genders = [['male', 'Nam'], ['female', 'Nữ'], ['other', 'Khác']];
-const phonePattern = /^\+?[0-9]{8,15}$/;
-const normalizePhone = (value) => value.replace(/[\s.()-]/g, '');
 
 export default function ProfileForm({ profile, avatarOnly = false, onSave, onDone }) {
   const [changes, setChanges] = useState({});

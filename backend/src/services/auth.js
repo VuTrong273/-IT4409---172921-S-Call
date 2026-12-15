@@ -16,14 +16,14 @@ const REFRESH_REUSE_GRACE_SECONDS = 10;
 // ---------------------------------------------------------------------------
 // Đăng ký
 // ---------------------------------------------------------------------------
-export async function register({ email, username, displayName, password }, meta) {
+export async function register({ email, username, displayName, password, dateOfBirth = null, phoneNumber = null }, meta) {
   const passwordHash = await hashPassword(password);
   try {
     return await withTransaction(async (db) => {
       const { rows } = await db.query(
-        `INSERT INTO users (email, username, display_name, password_hash)
-         VALUES ($1, $2, $3, $4) RETURNING ${PROFILE_COLUMNS}`,
-        [email, username, displayName, passwordHash]
+        `INSERT INTO users (email, username, display_name, password_hash, date_of_birth, phone_number)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${PROFILE_COLUMNS}`,
+        [email, username, displayName, passwordHash, dateOfBirth, phoneNumber]
       );
       const user = rows[0];
       const { sessionId, refreshToken } = await createSession(db, { userId: user.id, ...meta });

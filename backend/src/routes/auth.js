@@ -22,9 +22,11 @@ authRouter.post(
     const username = v.username(body.username);
     const displayName = v.displayName(body.displayName);
     const password = v.newPassword(body.password, 'password');
+    const dateOfBirth = v.dateOfBirth(body.dateOfBirth);
+    const phoneNumber = v.phoneNumber(body.phoneNumber);
     if (email && isDemoAccount(email)) v.fail('email', 'Tên miền email này dành cho tài khoản mẫu, vui lòng dùng email khác');
     v.done();
-    res.status(201).json(await authService.register({ email, username, displayName, password }, metaOf(req)));
+    res.status(201).json(await authService.register({ email, username, displayName, password, dateOfBirth, phoneNumber }, metaOf(req)));
   })
 );
 

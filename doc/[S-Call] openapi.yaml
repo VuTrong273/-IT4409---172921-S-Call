@@ -161,7 +161,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RegisterRequest'
+                - type: object
+                  properties:
+                    dateOfBirth: { type: string, format: date, example: '2000-10-15' }
+                    phoneNumber: { type: string, example: '+84912345678' }
       responses:
         '201':
           description: Đăng ký thành công

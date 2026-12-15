@@ -3,7 +3,7 @@ import { isValidNewPassword, isValidUsername, usernamePattern } from '../../lib/
 import ChatDialog from '../conversations/components/ChatDialog.jsx';
 import { Avatar } from '../conversations/components/ChatPrimitives.jsx';
 import AccountStatus from './AccountStatus.jsx';
-import { formatDate, requestError, roleName, tr } from './adminPresentation.js';
+import { adminLocale, formatDate, requestError, roleName, tr } from './adminPresentation.js';
 
 function AccountDetails({ user, client }) {
   const [details, setDetails] = useState(null);
@@ -20,6 +20,8 @@ function AccountDetails({ user, client }) {
   const account = details ?? user;
   const bio = account.bio?.trim();
   const banReason = account.banReason?.trim();
+  const gender = { male: tr('Nam', 'Male'), female: tr('Nữ', 'Female'), other: tr('Khác', 'Other') }[account.gender];
+  const birthday = account.dateOfBirth && new Date(account.dateOfBirth).toLocaleDateString(adminLocale(), { dateStyle: 'medium', timeZone: 'UTC' });
   return <>
     <div className="admin-account-summary">
       <Avatar contact={account} showPresence={false} />
@@ -35,6 +37,9 @@ function AccountDetails({ user, client }) {
         <div><dt>Email</dt><dd>{account.email || '—'}</dd></div>
         <div><dt>{tr('Vai trò', 'Role')}</dt><dd>{roleName(account.role) || '—'}</dd></div>
         <div><dt>{tr('Ngày tạo', 'Created')}</dt><dd>{account.createdAt ? <time dateTime={account.createdAt}>{formatDate(account.createdAt)}</time> : '—'}</dd></div>
+        <div><dt>{tr('Giới tính', 'Gender')}</dt><dd>{gender || '—'}</dd></div>
+        <div><dt>{tr('Ngày sinh', 'Date of birth')}</dt><dd>{birthday || '—'}</dd></div>
+        <div><dt>{tr('Số điện thoại', 'Phone number')}</dt><dd>{account.phoneNumber || '—'}</dd></div>
         {bio && <div><dt>{tr('Giới thiệu', 'Bio')}</dt><dd className="admin-account-note">{bio}</dd></div>}
       </dl>
     </section>
