@@ -18,6 +18,7 @@ import useCallTone from '../calls/useCallTone.js';
 import useServerConversations from './hooks/useServerConversations.js';
 import useWorkspaceSocket from './hooks/useWorkspaceSocket.js';
 import useConversationTyping from './hooks/useConversationTyping.js';
+import useMessageNotificationTone from './hooks/useMessageNotificationTone.js';
 import ChatSidebar from './components/ChatSidebar.jsx';
 import AccountMenu from './components/AccountMenu.jsx';
 import ConversationList from './components/ConversationList.jsx';
@@ -66,10 +67,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const profileBackground = location.state?.profileBackground;
   const tab = ownProfileOpen ? profileBackground || 'chat' : routeTab;
   const backToFriends = routeTab === 'chat' && Boolean(location.state?.fromFriends);
+  const [mobileChat, setMobileChat] = useState(false);
+  const [narrowChat, setNarrowChat] = useState(() => window.matchMedia('(max-width: 1023px)').matches);
+  const chatVisible = tab === 'chat' && (!narrowChat || mobileChat || backToFriends);
   const friends = useServerFriends();
   const contacts = friends.friends.map((user) => ({ ...user, name: user.displayName }));
   const socket = useRef(null);
-  const chat = useServerConversations(contacts, tab === 'chat', socket, friends.nicknames);
+  const chat = useServerConversations(contacts, chatVisible, socket, friends.nicknames);
   useWorkspaceSocket(true, (frame) => {
     const { type, data } = frame;
     calls.receive(frame);
@@ -81,7 +85,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     if (type === 'workspace.connected' || (type.startsWith('conversation.') && type !== 'conversation.read')) chat.refresh();
     if (type === 'conversation.read') chat.receiveRead(data);
     if (type === 'typing.updated') typing.receiveTyping(data);
-    if (type === 'message.new') chat.receiveMessage(data);
+    if (type === 'message.new') {
+      chat.receiveMessage(data);
+      notifyIncomingMessage(data);
+    }
     if (type === 'message.recalled') { chat.receiveRecall(data); chat.refresh(); }
     if (type === 'message.updated') chat.receiveUpdate?.(data);
     if (type === 'message.hidden') chat.receiveHidden?.(data);
@@ -91,13 +98,16 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   const callWindow = useCallWindow(calls.current, calls);
   const currentCall = calls.current;
   const enableCallAudio = useCallTone(currentCall, true, socket);
+  const playMessageTone = useMessageNotificationTone();
   const showScrollbar = useScrollIndicator();
   const sidebarNoticeTimers = useRef(new Map());
+  const notifiedMessages = useRef(new Map());
+  const desktopNotices = useRef(new Map());
+  const noticeContext = useRef(null);
   const { profile, saveProfile } = useProfile();
   const [filter, setFilter] = useState('');
   const [friendQuery, setFriendQuery] = useState('');
   const [archived, setArchived] = useState(() => Boolean(chat.active?.archived));
-  const [mobileChat, setMobileChat] = useState(() => Boolean(chat.active));
   const { theme, setTheme, dark } = useAppearance();
   const { preferences, updatePreference } = usePreferences();
   const [detailsRequested, setDetailsRequested] = useState(false);
@@ -170,12 +180,20 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   }, [chat.active?.id]);
   const activeChatId = chat.active?.id;
   useEffect(() => {
-    if (tab !== 'chat' || !activeChatId) return;
     const narrowWindow = window.matchMedia('(max-width: 1023px)');
-    const openActiveChat = (event) => { if (event.matches) setMobileChat(true); };
+    function openActiveChat(event) {
+      setNarrowChat(event.matches);
+      if (event.matches && tab === 'chat' && activeChatId) setMobileChat(true);
+    }
     narrowWindow.addEventListener('change', openActiveChat);
     return () => narrowWindow.removeEventListener('change', openActiveChat);
   }, [tab, activeChatId]);
+  useEffect(() => {
+    noticeContext.current = {
+      userId: profile?.id, people: chat.people, visibleId: chatVisible ? chat.active?.conversationId : null,
+      selectConversation, getUser: friends.getUser,
+    };
+  });
   useEffect(() => {
     if (!viewedProfileId) return;
     const controller = new AbortController();
@@ -221,9 +239,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
 
   useEffect(() => {
     const pendingNotices = sidebarNoticeTimers.current;
+    const notifications = desktopNotices.current;
     return () => {
+      noticeContext.current = null;
       for (const { timer } of pendingNotices.values()) clearTimeout(timer);
       pendingNotices.clear();
+      for (const notification of notifications.values()) notification.close();
+      notifications.clear();
     };
   }, []);
 
@@ -249,6 +271,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   async function selectConversation(person, messageId) {
     calls.dismiss();
     if (await chat.selectConversation(person) === false) return;
+    dismissSidebarNotice(`incoming:${person.conversationId}`);
+    desktopNotices.current.get(person.conversationId)?.close();
     setMobileChat(true);
     if (tab !== 'chat') navigate(WORKSPACE_PATHS.chat, { state: tab === 'friends' ? { fromFriends: true } : undefined });
     else if (backToFriends) navigate(WORKSPACE_PATHS.chat, { replace: true });
@@ -267,12 +291,14 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setMessageDialog(null);
   }
   async function leaveActiveGroup() {
-    if (await chat.leaveGroup() === false) return;
+    const groupName = chat.active?.name;
+    if (!await chat.leaveGroup()) return;
     setDetailsRequested(false);
     setMobileChat(false);
     setReplyToId(null);
     closeSearch();
     setJumpTarget(null);
+    showWorkspaceNotice(t("Bạn đã rời nhóm {#}.", groupName), 'check');
   }
   function changeTab() {
     setFilter('');
@@ -310,14 +336,12 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     setViewedProfile({ ...person, ...contact, initialConfirmation });
   }
   function renameFriend(person, nickname) {
-    friends.setNickname(person.id, nickname);
-    chat.updateConversation({ nickname }, person.id);
+    return friends.setNickname(person.id, nickname);
   }
 
   function updateActiveConversation(change) {
     if (chat.active?.type !== 'group' && 'nickname' in change) {
-      renameFriend(chat.active, change.nickname);
-      return;
+      return renameFriend(chat.active, change.nickname);
     }
     return chat.updateConversation(change);
   }
@@ -348,7 +372,9 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     calls.dismiss();
   }
   async function sendMessage(files) {
-    if (activeContactBlocked || !await chat.sendMessage(files, replySource?.id)) return false;
+    if (activeContactBlocked) return false;
+    setJumpTarget(null);
+    if (!await chat.sendMessage(files, replySource?.id)) return false;
     setReplyToId(null);
     setArchived(false);
     return true;
@@ -373,10 +399,8 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     }
   }
   function deleteMessageForMe(id, conversationId) {
-    const snapshot = chat.deleteMessage(id, conversationId);
-    if (!snapshot) return;
+    if (!chat.deleteMessage(id, conversationId)) return;
     if (replyToId === id) setReplyToId(null);
-    showSidebarNotice(t("Đã xóa tin nhắn ở phía bạn."), 'trash', { snapshot });
   }
 
   function openImage(message, conversationId = chat.active?.id) {
@@ -455,15 +479,13 @@ export default function ConversationWorkspace({ tab: routeTab }) {
   function closeSearch() {
     setSearchOpen(false);
     setMessageSearch('');
-    if (searchOpen) setJumpTarget((target) => target && { ...target });
   }
 
   function jumpToMessage(id) {
     setJumpTarget({ id });
   }
 
-  async function selectSearchResult(message) {
-    await chat.revealMessage?.(message);
+  function selectSearchResult(message) {
     if (window.matchMedia('(max-width: 1100px)').matches) closeSearch();
     jumpToMessage(message.id);
   }
@@ -473,15 +495,11 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     jumpToMessage(id);
   }
 
-  function dismissSidebarNotice(id, undo = false) {
+  function dismissSidebarNotice(id) {
     const pending = sidebarNoticeTimers.current.get(id);
     if (!pending) return;
     clearTimeout(pending.timer);
     sidebarNoticeTimers.current.delete(id);
-    if (pending.snapshot) {
-      if (undo) chat.restoreHistory(pending.snapshot);
-      else chat.discardHistory(pending.snapshot);
-    }
     setSidebarNotices((current) => current.filter((item) => item.id !== id));
   }
 
@@ -496,35 +514,88 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     showSidebarNotice(text, icon, { workspaceFeedback: true, inProfile });
   }
 
-  function showSidebarNotice(text, icon, { snapshot, workspaceFeedback = false, inProfile = false } = {}) {
-    const id = snapshot?.messageId
-      ? `message:${snapshot.id}:${snapshot.messageId}`
-      : snapshot ? `history:${snapshot.id}` : workspaceFeedback ? 'feedback' : 'archive';
+  async function notifyIncomingMessage({ message, locked }) {
+    const context = noticeContext.current;
+    const sender = message?.sender;
+    if (!context?.userId || !sender || sender.id === context.userId || message.call || !['text', 'image', 'file'].includes(message.type)) return;
+    const conversationId = message.conversationId;
+    const messageId = Number(message.id);
+    const known = context.people.find((person) => person.conversationId === conversationId);
+    if (messageId <= (notifiedMessages.current.get(conversationId) ?? 0)) return;
+    notifiedMessages.current.set(conversationId, messageId);
+    if (!document.hidden && context.visibleId === conversationId) return;
+    let person = known;
+    if (!person) {
+      try { person = await chat.ensureConversation({ conversationId }); }
+      catch { return; }
+    }
+    const current = noticeContext.current;
+    if (current?.userId !== context.userId || notifiedMessages.current.get(conversationId) !== messageId
+      || (!document.hidden && current.visibleId === conversationId)) return;
+    person = current.people.find((item) => item.conversationId === conversationId) ?? person;
+    const senderContact = current.getUser(sender.id);
+    const muted = person.muted && (person.mutedUntil == null || person.mutedUntil > Date.now());
+    if (muted || senderContact?.relationship === 'blocked') return;
+    const privateNotice = locked || person.isLocked;
+    const senderName = senderContact?.nickname || sender.displayName;
+    const title = privateNotice ? 'S-Call' : person.type === 'group' ? person.name : person.nickname || senderName;
+    const preview = message.content?.trim() || (message.type === 'image' ? t("Đã gửi ảnh") : t("Đã gửi tệp"));
+    const excerpt = [...preview.replace(/\s+/g, ' ')].slice(0, 140).join('');
+    const text = privateNotice ? t("Bạn có tin nhắn mới.") : person.type === 'group' ? `${senderName}: ${excerpt}` : excerpt;
+    const playedTone = playMessageTone();
+
+    if (document.hidden) {
+      if (window.Notification?.permission !== 'granted') return;
+      try {
+        const notifications = desktopNotices.current;
+        notifications.get(conversationId)?.close();
+        const notification = new Notification(title, {
+          body: text, icon: '/favicon.svg', tag: 'scall-message-' + conversationId, silent: playedTone,
+        });
+        notifications.set(conversationId, notification);
+        notification.onclose = () => {
+          if (notifications.get(conversationId) === notification) notifications.delete(conversationId);
+        };
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+          noticeContext.current?.selectConversation(person);
+        };
+      } catch { /* Some browsers support notifications only through a service worker. */ }
+      return;
+    }
+
+    showSidebarNotice(text, 'message', {
+      workspaceFeedback: true,
+      incoming: { person, title, avatar: privateNotice ? null : { name: senderName, avatarUrl: sender.avatarUrl } },
+    });
+  }
+
+  function showSidebarNotice(text, icon, { workspaceFeedback = false, inProfile = false, incoming } = {}) {
+    const id = incoming ? `incoming:${incoming.person.conversationId}` : workspaceFeedback ? 'feedback' : 'archive';
     const previous = sidebarNoticeTimers.current.get(id);
     clearTimeout(previous?.timer);
-    const historyToRestore = previous?.snapshot
-      ? { ...snapshot, history: [...previous.snapshot.history, ...snapshot.history],
-        previousHiddenThrough: previous.snapshot.previousHiddenThrough ?? snapshot.previousHiddenThrough }
-      : snapshot;
-    const duration = snapshot ? 8000 : workspaceFeedback ? 4500 : 3500;
+    const duration = incoming ? 5000 : workspaceFeedback ? 4500 : 3500;
     const expiresAt = Date.now() + duration;
     const timer = setTimeout(() => dismissSidebarNotice(id), duration);
-    sidebarNoticeTimers.current.set(id, { timer, snapshot: historyToRestore });
-    setSidebarNotices((current) => [...current.filter((item) => item.id !== id), { id, text, icon, duration, expiresAt, canUndo: Boolean(snapshot), workspaceFeedback, inProfile }]);
+    sidebarNoticeTimers.current.set(id, { timer });
+    setSidebarNotices((current) => [...current.filter((item) => item.id !== id), { id, text, icon, duration, expiresAt, workspaceFeedback, inProfile, incoming }]);
   }
 
   function clearHistory() {
-    const snapshot = chat.clearHistory();
-    if (!snapshot) return;
+    if (!chat.clearHistory()) return;
     closeSearch();
     setJumpTarget(null);
     setImage(null);
     setReplyToId(null);
-    showSidebarNotice(t("Đã xóa lịch sử trò chuyện."), 'trash', { snapshot });
   }
 
   const profileNotices = ownProfileOpen ? sidebarNotices.filter((item) => item.inProfile) : [];
   const workspaceNotices = sidebarNotices.filter((item) => (tab === 'chat' || item.workspaceFeedback) && !(ownProfileOpen && item.inProfile));
+  if (tab === 'chat') workspaceNotices.push(...chat.deletionNotices.map(({ id, cutoff, expiresAt }) => ({
+    id, expiresAt, icon: 'trash', canUndo: true, duration: Math.max(0, expiresAt - Date.now()),
+    text: cutoff === undefined ? t("Đã xóa tin nhắn ở phía bạn.") : t("Đã xóa lịch sử trò chuyện."),
+  })));
 
   const attachmentAccess = {
     getUrl: chat.getAttachmentUrl,
@@ -545,16 +616,17 @@ export default function ConversationWorkspace({ tab: routeTab }) {
     }
   }}>
     <ChatSidebar tab={tab} dark={dark} profile={profile} onOpenProfile={openOwnProfile}
-      unreadMessages={chat.people.reduce((total, person) => total + (person.unread ?? 0), 0)}
+      unreadMessages={chat.listedPeople.reduce((total, person) => total + (person.unread ?? 0), 0)}
       pendingFriendRequests={friends.incoming.length} onTabChange={changeTab} onToggleTheme={toggleTheme} />
     {tab === 'settings' ? <SettingsWorkspace profile={profile} mobileAccount={mobileAccount} blockedUsers={friends.blocked} onUnblock={friends.unblockUser}
       theme={theme} onThemeChange={setTheme} preferences={preferences} onPreferenceChange={updatePreference} />
     : tab === 'friends' ? <FriendsWorkspace profileId={profile?.id} mobileAccount={mobileAccount} model={friends} groups={chat.people.filter((person) => person.type === 'group')}
-      query={friendQuery} onQueryChange={setFriendQuery} searchGroups={chat.searchConversations} groupSearchRevision={chat.searchRevision} onOpenGroup={selectConversation} onGroupProfile={openProfile}
+      groupsLoading={chat.loading} query={friendQuery} onQueryChange={setFriendQuery} searchGroups={chat.searchConversations}
+      groupSearchRevision={chat.searchRevision} onOpenGroup={selectConversation} onGroupProfile={openProfile}
       onNotice={showWorkspaceNotice} onMessage={messageContact} onProfile={openProfile} onRename={renameFriend} /> : <>
     {tab === 'calls' ? <CallHistory history={calls.history} mobileAccount={mobileAccount} onRetry={(call) => startCall(call.person, call.type)} /> : <ConversationList
       profileId={profile?.id} mobileAccount={mobileAccount} historyFor={(id) => pins[id] && !isUnlocked(id) ? [] : chat.historyFor(id)}
-      people={chat.people.map((person) => pins[person.id] ? { ...person, preview: t("Cuộc trò chuyện đã khóa") } : person)}
+      people={chat.listedPeople.map((person) => pins[person.id] ? { ...person, preview: t("Cuộc trò chuyện đã khóa") } : person)}
       activeId={chat.active?.id} tab={tab} filter={filter} archived={archived} contacts={contacts} pins={pins} onSelect={selectConversation}
       onAction={handleRowAction} onMute={muteConversation} onNewGroup={() => setNewGroup({})} onFilterChange={setFilter}
       onToggleArchive={() => setArchived((current) => !current)} searchContacts={friends.searchFriends} searchConversations={chat.searchConversations}
@@ -612,6 +684,7 @@ export default function ConversationWorkspace({ tab: routeTab }) {
             </ul>}
           </div>}
           <MessageList active={chat.active} history={chat.history} searchOpen={searchOpen} jumpTarget={jumpTarget} onAction={handleMessageAction}
+            onJumpComplete={(target) => setJumpTarget((current) => current === target ? null : current)}
             unreadMessageId={chat.unreadMessageId} groupReadCursors={chat.groupReadCursors}
             typingLabel={typingLabel} typingContacts={typingContacts}
             loadOlder={chat.canLoadOlder ? chat.loadOlder : undefined} historyError={chat.historyError}
@@ -673,7 +746,10 @@ export default function ConversationWorkspace({ tab: routeTab }) {
       calls.accept();
     }} onFinish={finishCall}
       onToggle={calls.toggle} onBack={calls.dismiss} onRetry={() => startCall(currentCall.person, currentCall.type)} />
-    <WorkspaceNotices items={workspaceNotices} onUndo={(id) => dismissSidebarNotice(id, true)} />
+    <WorkspaceNotices items={workspaceNotices} onUndo={chat.undoDeletion} onDismiss={dismissSidebarNotice} onOpen={(item) => {
+      dismissSidebarNotice(item.id);
+      selectConversation(item.incoming.person);
+    }} />
     {newGroup && <NewConversationDialog people={contacts} initialMemberId={newGroup.memberId} onClose={() => setNewGroup(null)} onCreateGroup={async (name, members, avatar) => { const group = await chat.createGroup(name, members, avatar); if (group) { setNewGroup(null); setMobileChat(true); navigate(WORKSPACE_PATHS.chat); setArchived(false); setDetailsRequested(false); closeSearch(); setJumpTarget(null); } }} />}
     {viewedImage && <ImageViewer image={viewedImage} conversation={imageConversation} gallery={imageGallery} profile={profile}
       onSelect={(message) => openImage(message, imageConversation.id)} onClose={() => setImage(null)}

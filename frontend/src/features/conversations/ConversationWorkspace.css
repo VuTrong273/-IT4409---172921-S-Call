@@ -186,6 +186,14 @@
 .chat-sidebar-notice-text { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .chat-sidebar-notice button { flex-shrink: 0; padding: 5px 6px; border-radius: 6px; color: var(--chat-text); white-space: nowrap; }
 .chat-sidebar-notice button:hover { background: var(--chat-soft); }
+.chat-incoming-message-notice > .chat-incoming-message-open { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; padding: 0; text-align: start; }
+.chat-incoming-message-open :is(.chat-avatar, .chat-avatar-image) { width: 32px; height: 32px; }
+.chat-incoming-message-notice > .chat-incoming-message-dismiss { display: grid; width: 32px; height: 32px; place-items: center; padding: 0; }
+.chat-incoming-message-dismiss svg { width: 18px; height: 18px; }
+.chat-incoming-message-copy { display: grid; min-width: 0; gap: 2px; }
+.chat-incoming-message-copy > * { overflow: hidden; text-overflow: ellipsis; }
+.chat-incoming-message-copy > strong { line-height: 18px; }
+.chat-incoming-message-copy > span { color: var(--chat-muted); font-size: 13px; line-height: 16px; }
 @keyframes chat-notice-countdown { to { transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) {
   .chat-sidebar-notice::after { animation-timing-function: steps(8, end); }

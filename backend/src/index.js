@@ -297,6 +297,17 @@ server.keepAliveTimeout = 5_000;     // Giữ kết nối keep-alive tối đa 5
 
 attachWebSocket(server);
 
+// Bổ sung loại tin hệ thống cho các volume PostgreSQL đã khởi tạo.
+await pool.query(`DO $migration$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_enum WHERE enumtypid = 'message_type'::regtype AND enumlabel = 'group_leave'
+  ) THEN
+    ALTER TYPE message_type ADD VALUE IF NOT EXISTS 'group_leave';
+  END IF;
+END
+$migration$`);
+
 server.listen(config.port, '0.0.0.0', () => {
   console.log(`[server] S-Call backend chạy ở cổng ${config.port} (APP_ENV=${config.appEnv})`);
   startJobs();

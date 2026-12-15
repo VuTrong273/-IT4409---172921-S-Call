@@ -5,6 +5,7 @@ import { getSession } from '../../../lib/session.js';
 import { callDirectionLabel, callResultLabel, formatCallTime } from '../../calls/callModel.js';
 import { conversationPreview, countMessageCharacters, groupAvatarError, MESSAGE_CHARACTER_LIMIT, MIN_GROUP_MEMBERS } from '../chatModel.js';
 import { translateWorkspace as t } from '../workspaceLanguage.js';
+import usePendingMessageDeletions from './usePendingMessageDeletions.js';
 
 function conversationView(item, myId) {
   const group = item.type === 'group';
@@ -28,6 +29,7 @@ function conversationView(item, myId) {
     clearedThrough: Number(item.clearedThroughMessageId) || 0,
     unread: Number(item.unreadCount),
     lastMessageId: item.lastMessage ? String(item.lastMessage.id) : null,
+    hasLastMessage: Boolean(item.lastMessageAt),
     sortAt: Date.parse(createdAt) || 0,
     time: createdAt ? formatCallTime(createdAt) : '',
     preview: item.lastMessage ? conversationPreview(messageViews(item.lastMessage, myId)[0]) : '',
@@ -36,7 +38,7 @@ function conversationView(item, myId) {
 
 function replyView(reply, myId) {
   return reply && {
-    id: String(reply.id), serverId: Number(reply.id), mine: reply.sender?.id === myId, sender: reply.sender?.displayName,
+    id: String(reply.id), serverId: Number(reply.id), mine: reply.sender?.id === myId, sender: reply.sender?.displayName, senderId: reply.sender?.id,
     recalled: reply.recalled, kind: reply.type === 'text' ? undefined : reply.type, text: reply.content ?? '', name: reply.fileName ?? undefined,
   };
 }
@@ -64,6 +66,7 @@ function messageViews(message, myId) {
 function messageParts(message, base, myId) {
   const { id, recalled, call, content, attachments } = message;
   if (recalled) return [base];
+  if (message.type === 'group_leave') return [{ ...base, kind: 'system', text: t("{#} đã rời nhóm.", content) }];
   if (call) {
     const direction = call.callerId === myId ? 'outgoing' : 'incoming';
     const status = { ended: 'completed', rejected: 'declined', canceled: 'cancelled' }[call.status] ?? call.status;
@@ -111,6 +114,12 @@ function uploadBody(file) {
   return body;
 }
 
+function messageSendError(failure) {
+  return failure.code === 'UNSUPPORTED_FILE_TYPE'
+    ? t("Định dạng tệp này không được hỗ trợ. Vui lòng chọn tệp khác.")
+    : failure.message;
+}
+
 export default function useServerConversations(friends, visible, socket, nicknames) {
   const myId = getSession()?.user.id;
   const activeKey = `scall-server-active:${myId}`;
@@ -121,9 +130,6 @@ export default function useServerConversations(friends, visible, socket, nicknam
   const [members, setMembers] = useState({});
   const [historyById, setHistory] = useState({});
   const [drafts, setDrafts] = useState({});
-  // Xóa phía tôi / xóa lịch sử đang chờ hết thời gian "Hoàn tác" (chưa gửi lên server)
-  const [pendingHidden, setPendingHidden] = useState({});
-  const [pendingCleared, setPendingCleared] = useState({});
   const [pinnedById, setPinnedById] = useState({});
   const [unlocks, setUnlocks] = useState({});
   const currentUnlocks = useRef(unlocks);
@@ -149,6 +155,14 @@ export default function useServerConversations(friends, visible, socket, nicknam
   const listVersion = useRef(0);
   const sendAttempt = useRef(null);
   const attachmentRequests = useRef(new Map());
+  const deletions = usePendingMessageDeletions(myId, commitDeletion);
+  const pendingHidden = new Map();
+  const pendingCleared = new Map();
+  for (const entry of deletions.pending) {
+    if (entry.cutoff !== undefined) {
+      pendingCleared.set(entry.conversationId, Math.max(pendingCleared.get(entry.conversationId) ?? 0, entry.cutoff));
+    } else pendingHidden.set(entry.messageId, true);
+  }
   const activeRow = rows.find((row) => row.id === activeId);
   const token = activeRow && unlocks[activeRow.conversationId]?.unlockToken;
   const refresh = () => setRevision((value) => value + 1);
@@ -158,26 +172,41 @@ export default function useServerConversations(friends, visible, socket, nicknam
     pinRequests.current.clear();
   };
   const contactById = new Map(friends.map((friend) => [friend.id, friend]));
-  const hiddenThroughOf = (row) => Math.max(row?.clearedThrough ?? 0, pendingCleared[row?.conversationId] ?? 0);
-  const isHidden = (rowId, hiddenThrough, serverId) => serverId <= hiddenThrough || Boolean(pendingHidden[rowId]?.[serverId]);
+  function withSenderNickname(message) {
+    return {
+      ...message, senderNickname: nicknames[message.senderId],
+      reply: message.reply && { ...message.reply, senderNickname: nicknames[message.reply.senderId] },
+    };
+  }
+  const hiddenThroughOf = (row) => Math.max(row?.clearedThrough ?? 0, pendingCleared.get(row?.conversationId) ?? 0);
+  const isHidden = (hiddenThrough, serverId) => serverId <= hiddenThrough || pendingHidden.has(serverId);
   const people = rows.map((row) => {
     const contact = contactById.get(row.id);
     const muted = row.muted && (row.mutedUntil == null || row.mutedUntil > Date.now());
     const hiddenThrough = hiddenThroughOf(row);
-    const preview = row.lastMessageId && isHidden(row.id, hiddenThrough, Number(row.lastMessageId))
-      ? conversationPreview((historyById[row.id] ?? []).findLast((message) => !isHidden(row.id, hiddenThrough, message.serverId)))
+    const preview = row.lastMessageId && isHidden(hiddenThrough, Number(row.lastMessageId))
+      ? conversationPreview((historyById[row.id] ?? []).findLast((message) => !isHidden(hiddenThrough, message.serverId)))
       : row.preview;
     return { ...row, muted, preview, nickname: row.type === 'group' ? undefined : contact?.nickname || nicknames[row.id] || undefined,
       isOnline: contact?.isOnline ?? row.isOnline, lastSeenAt: contact?.lastSeenAt ?? row.lastSeenAt,
-      members: members[row.conversationId]?.items, leaderId: members[row.conversationId]?.leaderId ?? row.leaderId };
+      members: members[row.conversationId]?.items.map((member) => ({ ...member, nickname: nicknames[member.id] })),
+      leaderId: members[row.conversationId]?.leaderId ?? row.leaderId };
   }).sort((a, b) => b.sortAt - a.sortAt);
+  const listedPeople = people.filter((row) => {
+    const pendingCutoff = pendingCleared.get(row.conversationId);
+    const cutoff = hiddenThroughOf(row);
+    if (!cutoff) return true;
+    if (row.lastMessageId) return Number(row.lastMessageId) > cutoff;
+    // Hội thoại khóa PIN chỉ trả thời điểm của tin cuối, dù vẫn có tin sau mốc xóa.
+    return !pendingCutoff && row.hasLastMessage;
+  });
   const active = people.find((item) => item.id === activeId);
   function historyFor(id) {
     const hiddenThrough = hiddenThroughOf(rows.find((row) => row.id === id));
     return (historyById[id] ?? []).flatMap((message) => {
-      if (isHidden(id, hiddenThrough, message.serverId)) return [];
+      if (isHidden(hiddenThrough, message.serverId)) return [];
       const status = message.mine && message.serverId <= (readByPeer[id] ?? 0) ? 'read' : message.status;
-      return [{ ...message, status }];
+      return [{ ...withSenderNickname(message), status }];
     });
   }
   const history = historyFor(activeId);
@@ -447,24 +476,27 @@ export default function useServerConversations(friends, visible, socket, nicknam
       { signal, headers: headersFor(conversationId) });
     const hiddenThrough = hiddenThroughOf(activeRow);
     const visible = items.flatMap((message) => messageViews(message, myId))
-      .filter((message) => !isHidden(activeId, hiddenThrough, message.serverId));
+      .filter((message) => !isHidden(hiddenThrough, message.serverId))
+      .map(withSenderNickname);
     return { items: visible, nextBefore: hasMore && nextBefore !== before ? nextBefore : null };
   }
 
   /** Tìm tin nhắn / tệp trong mọi hội thoại (trừ hội thoại đã khóa PIN). `kind`: text | file | undefined. */
-  async function searchMessages(query, signal, kind) {
+  async function searchMessages(query, signal, kind, before) {
     const params = new URLSearchParams({ q: query.trim(), limit: 50 });
     if (kind) params.set('kind', kind);
-    const { items } = await api(`/messages/search?${params}`, { signal });
+    if (before != null) params.set('before', before);
+    const { items, hasMore, nextBefore } = await api(`/messages/search?${params}`, { signal });
     const keyword = query.trim().toLocaleLowerCase();
-    return items.flatMap((message) => {
+    const matches = items.flatMap((message) => {
       const row = rows.find((item) => item.conversationId === message.conversationId);
-      if (!row || isHidden(row.id, hiddenThroughOf(row), Number(message.id))) return [];
+      if (!row || isHidden(hiddenThroughOf(row), Number(message.id))) return [];
       return messageViews(message, myId).filter((view) => view.kind === 'image' || view.kind === 'file'
         ? kind !== 'text' && view.name?.toLocaleLowerCase().includes(keyword)
         : kind !== 'file' && view.text?.toLocaleLowerCase().includes(keyword))
         .map((view) => ({ conversationId: row.id, message: view }));
     });
+    return { items: matches, nextBefore: hasMore && nextBefore !== before ? nextBefore : null };
   }
 
   async function revealMessage(message) {
@@ -616,7 +648,10 @@ export default function useServerConversations(friends, visible, socket, nicknam
     const headers = headersFor(row.conversationId);
     const uploads = await Promise.all(files.map((file, index) => {
       attempt.uploads[index] ??= api(path + '/attachments', { method: 'POST', body: uploadBody(file), headers })
-        .catch((failure) => { delete attempt.uploads[index]; throw failure; });
+        .catch((failure) => {
+          delete attempt.uploads[index];
+          throw failure;
+        });
       return attempt.uploads[index];
     }));
     const type = uploads.length ? (uploads.every((file) => file.kind === 'image') ? 'image' : 'file') : 'text';
@@ -646,7 +681,11 @@ export default function useServerConversations(friends, visible, socket, nicknam
       if (sendAttempt.current === attempt) sendAttempt.current = null;
       setDrafts((current) => current[active.id] === draft ? { ...current, [active.id]: '' } : current);
       return true;
-    } catch (failure) { setError(failure.message); return false; }
+    } catch (failure) {
+      setError(messageSendError(failure));
+      if (failure.code === 'UNSUPPORTED_FILE_TYPE') throw failure;
+      return false;
+    }
   }
 
   async function forwardMessage(id, person, sourceId = activeId, link) {
@@ -662,7 +701,7 @@ export default function useServerConversations(friends, visible, socket, nicknam
         files.push(new File([blob], message.name, { type: blob.type }));
       }
       return await postMessage(await openDirect(person), files, link || message.text || '', { forwarded: true });
-    } catch (failure) { setError(failure.message); return false; }
+    } catch (failure) { setError(messageSendError(failure)); return false; }
   }
 
   async function recallMessage(id, rowId = activeId) {
@@ -701,7 +740,8 @@ export default function useServerConversations(friends, visible, socket, nicknam
 
   const pinnedMessages = (pinnedById[conversationId] ?? [])
     .map((message) => messageViews(message, myId)[0])
-    .filter((message) => !isHidden(activeId, hiddenThroughOf(activeRow), message.serverId));
+    .filter((message) => !isHidden(hiddenThroughOf(activeRow), message.serverId))
+    .map(withSenderNickname);
 
   /** Áp dụng tin vừa đổi (cảm xúc, ghim, thu hồi) vào lịch sử đang tải và danh sách ghim. */
   function applyMessage(message) {
@@ -719,61 +759,40 @@ export default function useServerConversations(friends, visible, socket, nicknam
     } catch (failure) { setError(failure.message); }
   }
 
-  function markHidden(rowId, serverIds, hidden) {
-    setPendingHidden((current) => {
-      const next = { ...current[rowId] };
-      for (const serverId of serverIds) {
-        if (hidden) next[serverId] = true;
-        else delete next[serverId];
-      }
-      return { ...current, [rowId]: next };
-    });
-  }
-
-  /** Xóa phía tôi: ẩn ngay trên giao diện, chỉ gửi lên server khi hết thời gian "Hoàn tác" (discardHistory). */
   function deleteLocal(id, rowId = activeId) {
     const target = historyFor(rowId).find((message) => message.id === id);
-    if (!target) return;
-    const entries = historyFor(rowId).filter((message) => message.serverId === target.serverId);
-    markHidden(rowId, [target.serverId], true);
-    return { id: rowId, messageId: id, history: entries };
+    if (!target) return false;
+    deletions.enqueue({ conversationId: target.conversationId, messageId: target.serverId });
+    return true;
   }
 
   function clearHistory() {
-    if (!active || !history.length) return;
+    if (!active || !history.length) return false;
     const cutoff = history.reduce((last, message) => Math.max(last, message.serverId), 0);
-    const previousHiddenThrough = pendingCleared[active.conversationId] ?? 0;
-    setPendingCleared((current) => ({ ...current, [active.conversationId]: Math.max(current[active.conversationId] ?? 0, cutoff) }));
-    return { id: active.id, history, previousHiddenThrough, cutoff };
+    deletions.enqueue({ conversationId: active.conversationId, cutoff });
+    return true;
   }
 
-  function restoreHistory(snapshot) {
-    const row = rows.find((item) => item.id === snapshot.id);
-    if (snapshot.cutoff !== undefined) {
-      if (row) setPendingCleared((current) => ({ ...current, [row.conversationId]: snapshot.previousHiddenThrough }));
-    } else markHidden(snapshot.id, new Set(snapshot.history.map((message) => message.serverId)), false);
-  }
-
-  /** Hết thời gian "Hoàn tác": ghi xóa phía tôi / xóa lịch sử lên server. */
-  async function discardHistory(snapshot) {
-    const row = rows.find((item) => item.id === snapshot.id);
-    if (!row) return;
-    const headers = headersFor(row.conversationId);
+  async function commitDeletion({ conversationId: id, cutoff, messageId }) {
+    const row = rows.find((item) => item.conversationId === id);
+    const headers = headersFor(id);
+    if (!loaded || (row?.isLocked && !headers)) return false;
     try {
-      if (snapshot.cutoff !== undefined) {
-        await api(`/conversations/${row.conversationId}/clear-history`, { method: 'POST', headers, body: { throughMessageId: snapshot.cutoff } });
+      if (cutoff !== undefined) {
+        const result = await api(`/conversations/${id}/clear-history`, { method: 'POST', headers, body: { throughMessageId: cutoff } });
+        const clearedThrough = Number(result.clearedThroughMessageId);
+        setRows((current) => current.map((item) => item.conversationId === id && item.clearedThrough < clearedThrough
+          ? { ...item, clearedThrough, hasLastMessage: Number(item.lastMessageId) > clearedThrough } : item));
         refresh();
-        return;
+      } else {
+        await api(`/messages/${messageId}`, { method: 'DELETE', headers });
+        receiveHidden({ conversationId: id, messageId });
       }
-      const serverIds = [...new Set(snapshot.history.map((message) => message.serverId))];
-      await Promise.all(serverIds.map((serverId) => api(`/messages/${serverId}`, { method: 'DELETE', headers })));
-      setHistory((current) => ({ ...current, [row.id]: (current[row.id] ?? []).filter((message) => !serverIds.includes(message.serverId)) }));
-      setPinnedById((current) => current[row.conversationId]
-        ? { ...current, [row.conversationId]: current[row.conversationId].filter((message) => !serverIds.includes(Number(message.id))) } : current);
-      if (serverIds.some((serverId) => String(serverId) === row.lastMessageId)) refresh();
+      return true;
     } catch (failure) {
-      restoreHistory(snapshot);
+      if (failure instanceof TypeError || [401, 423, 429].includes(failure.status) || failure.status >= 500) return false;
       setError(failure.message);
+      return true;
     }
   }
 
@@ -811,7 +830,7 @@ export default function useServerConversations(friends, visible, socket, nicknam
     const latest = messageViews(message, myId).at(-1);
     setRows((current) => current.map((item) => item.conversationId !== id || Number(item.lastMessageId) >= Number(lastMessageId)
       ? item : {
-        ...item, lastMessageId, preview: conversationPreview(latest), time: latest.time, sortAt: Date.parse(message.createdAt),
+        ...item, lastMessageId, hasLastMessage: true, preview: conversationPreview(latest), time: latest.time, sortAt: Date.parse(message.createdAt),
         unread: item.unread + (mine || viewing ? 0 : 1),
       }));
     setHistory((current) => {
@@ -858,7 +877,7 @@ export default function useServerConversations(friends, visible, socket, nicknam
   }
 
   return {
-    people, active, history, historyFor, draft, loading, historyError, unreadMessageId, groupReadCursors,
+    people, listedPeople, active, history, historyFor, draft, loading, historyError, unreadMessageId, groupReadCursors,
     error, searchRevision: revision, clearError: () => setError(''),
     selectConversation, setDraft, updateConversation, loadMembers, createGroup, leaveGroup, updateGroupAvatar, openDirect, searchConversations, ensureConversation,
     sendMessage, forwardMessage, recallMessage, refresh, resyncSocket, invalidateHistoryCheckpoints,
@@ -872,6 +891,6 @@ export default function useServerConversations(friends, visible, socket, nicknam
       path: 'reaction', options: (entry) => entry.reaction === emoji ? { method: 'DELETE' } : { method: 'PUT', body: { emoji } },
     }),
     pinMessage: (id) => changeMessage(id, { path: 'pin', options: (entry) => ({ method: entry.pinnedAt ? 'DELETE' : 'PUT' }) }),
-    deleteMessage: deleteLocal, clearHistory, restoreHistory, discardHistory,
+    deleteMessage: deleteLocal, clearHistory, undoDeletion: deletions.undo, deletionNotices: deletions.undoable,
   };
 }

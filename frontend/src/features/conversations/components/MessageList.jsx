@@ -94,7 +94,7 @@ function MessageRow({ active, message, reply, lastPart, avatarContact, onProfile
           onClick={() => onProfile(avatarContact)}><Avatar contact={avatarContact} showPresence={false} /></button>
         : <span className="chat-message-avatar"><Avatar contact={avatarContact} showPresence={false} /></span>)}
       <div className="chat-message-content">
-        {message.sender && !message.mine && <small className="chat-sender">{message.sender}</small>}
+        {(message.senderNickname || message.sender) && !message.mine && <small className="chat-sender">{messageSender(message, active)}</small>}
         {message.forwarded && <small className="chat-forwarded-tag"><ActionIcon name="forward" />{t("Tin nhắn chuyển tiếp")}</small>}
         {message.replyToId && (reply
           ? <button type="button" className="chat-message-quote" onClick={() => onJump(reply.id)}><strong>{messageSender(reply, active)}</strong><span>{messageExcerpt(reply)}</span></button>
@@ -111,14 +111,14 @@ function MessageRow({ active, message, reply, lastPart, avatarContact, onProfile
         {timeBelowBubble}
         {readers.length > 0 ? <details className="chat-group-read">
           <summary>{t("{#} người đã xem", readers.length)}</summary>
-          <ul>{readers.map((reader) => <li key={reader.id}>{reader.name}</li>)}</ul>
+          <ul>{readers.map((reader) => <li key={reader.id}>{reader.nickname || reader.name}</li>)}</ul>
         </details> : status && <span>{status}</span>}
       </div>}
     </div>
   </div>;
 }
 
-export default function MessageList({ active, history, searchOpen, jumpTarget, onAction, onJump, onImage, onProfile,
+export default function MessageList({ active, history, searchOpen, jumpTarget, onJumpComplete, onAction, onJump, onImage, onProfile,
   onCallAgain, canReply, canPin, loadOlder, historyError, typingLabel, typingContacts, unreadMessageId, groupReadCursors }) {
   const logRef = useRef(null);
   const typingRef = useRef(null);
@@ -126,10 +126,12 @@ export default function MessageList({ active, history, searchOpen, jumpTarget, o
   const placedUnread = useRef(false);
   const followLatest = useRef(true);
   const previous = useRef(null);
-  const [highlightedId, setHighlightedId] = useState(null);
-  const scrollToLatest = useEffectEvent(() => {
+  const [highlight, setHighlight] = useState(null);
+  const completeJump = useEffectEvent((target) => onJumpComplete(target));
+  const targetLoaded = Boolean(jumpTarget && history.some((message) => message.id === jumpTarget.id));
+  const scrollToLatest = useEffectEvent((force = false) => {
     const log = logRef.current;
-    if (log && !searchOpen) log.scrollTop = log.scrollHeight;
+    if (log && (force || !searchOpen)) log.scrollTop = log.scrollHeight;
   });
   const showTyping = Boolean(typingLabel);
   useEffect(() => {
@@ -146,31 +148,38 @@ export default function MessageList({ active, history, searchOpen, jumpTarget, o
     const latest = history.at(-1)?.id;
     const switching = last?.id !== active.id;
     const appended = latest !== last?.latest && history.length > (last?.length ?? 0);
+    const sentMessage = !switching && appended && history.at(-1)?.mine;
     if (switching || !unreadMessageId) placedUnread.current = false;
-    if (log && unreadDivider.current && !placedUnread.current) {
+    if (sentMessage) scrollToLatest(true);
+    else if (log && unreadDivider.current && !placedUnread.current) {
       placedUnread.current = true;
       if (!jumpTarget && !searchOpen) {
         log.scrollTop += unreadDivider.current.getBoundingClientRect().top - log.getBoundingClientRect().top - 12;
       }
-    } else if (switching || (appended && (!last?.latest || followLatest.current || history.at(-1)?.mine))) scrollToLatest();
+    } else if (switching || (appended && (!last?.latest || followLatest.current))) scrollToLatest();
     else if (log && first !== last.first && history.length > last.length) log.scrollTop += log.scrollHeight - last.height;
     if (log) followLatest.current = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
     previous.current = { id: active.id, length: history.length, first, latest, height: log?.scrollHeight ?? 0 };
   }, [active.id, history.length, unreadMessageId]);
   useEffect(() => {
+    if (!jumpTarget || !targetLoaded) return;
     const log = logRef.current;
-    const target = jumpTarget && document.getElementById(`message-${jumpTarget.id}`);
-    if (!target || !log?.contains(target)) { setHighlightedId(null); return; }
+    const target = document.getElementById(`message-${jumpTarget.id}`);
+    if (!target || !log?.contains(target)) return;
     const message = target.getBoundingClientRect();
     log.scrollTop += message.top - log.getBoundingClientRect().top + (message.height - log.clientHeight) / 2;
-    setHighlightedId(jumpTarget.id);
-    const timeout = setTimeout(() => setHighlightedId(null), 2200);
+    setHighlight({ conversationId: active.id, id: jumpTarget.id });
+    completeJump(jumpTarget);
+  }, [active.id, jumpTarget, targetLoaded]);
+  useEffect(() => {
+    if (!highlight) return;
+    const timeout = setTimeout(() => setHighlight(null), 2200);
     return () => clearTimeout(timeout);
-  }, [jumpTarget, history.length]);
+  }, [highlight]);
   const messagesById = new Map(history.map((message) => [message.id, message]));
   const day = (message) => message.createdAt ? new Date(message.createdAt).toLocaleDateString(workspaceLocale()) : t("Hôm nay");
   function sameGroup(first, second) {
-    if (!first || !second || first.kind === 'call' || second.kind === 'call') return false;
+    if (!first || !second || [first.kind, second.kind].some((kind) => kind === 'call' || kind === 'system')) return false;
     if (Boolean(first.mine) !== Boolean(second.mine) || first.time !== second.time || day(first) !== day(second)) return false;
     return first.mine || active.type !== 'group' ||
       (first.senderId && second.senderId ? first.senderId === second.senderId : Boolean(first.sender && first.sender === second.sender));
@@ -178,7 +187,7 @@ export default function MessageList({ active, history, searchOpen, jumpTarget, o
   function senderContact(message) {
     if (active.type !== 'group') return active;
     const member = active.members?.find((person) => message.senderId ? person.id === message.senderId : person.name === message.sender);
-    return member ?? { id: message.senderId, name: message.sender || t("Thành viên"), avatarUrl: message.senderAvatarUrl };
+    return member ?? { id: message.senderId, name: message.sender || t("Thành viên"), nickname: message.senderNickname, avatarUrl: message.senderAvatarUrl };
   }
   return <div className="chat-message-area">
     <div className="chat-log" ref={logRef} role="log" aria-label={t("Tin nhắn")} aria-live="polite" aria-relevant="additions"
@@ -207,10 +216,12 @@ export default function MessageList({ active, history, searchOpen, jumpTarget, o
         return <Fragment key={message.id}>
           {(index === 0 || day(history[index - 1]) !== messageDay) && <div className="chat-date-separator"><span>{messageDay}</span></div>}
           {message.id === unreadMessageId && <div className="chat-unread-divider" ref={unreadDivider}><span>{t("Tin nhắn chưa đọc")}</span></div>}
-          <MessageRow active={active} message={message} reply={messagesById.get(message.replyToId) ?? message.reply} lastPart={message.serverId == null || lastPart}
+          {message.kind === 'system' ? <div id={`message-${message.id}`} className="chat-date-separator chat-group-event">
+            <span>{message.text}</span>
+          </div> : <MessageRow active={active} message={message} reply={messagesById.get(message.replyToId) ?? message.reply} lastPart={message.serverId == null || lastPart}
             avatarContact={startsGroup && !message.mine && message.callDirection !== 'outgoing' ? senderContact(message) : undefined} onProfile={onProfile}
             onImage={onImage} onAction={onAction} onJump={onJump} onCallAgain={onCallAgain} canReply={canReply} canPin={canPin}
-            highlighted={highlightedId === message.id} showTime={!continuesGroup} readers={readers} />
+            highlighted={highlight?.conversationId === active.id && highlight.id === message.id} showTime={!continuesGroup} readers={readers} />}
         </Fragment>;
       })}
     </div>

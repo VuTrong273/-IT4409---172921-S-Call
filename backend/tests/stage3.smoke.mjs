@@ -1,6 +1,7 @@
 // Smoke test Chặng 3: Hội thoại, Nhóm, Thành viên, PIN.
 //   Chạy: node tests/stage3.smoke.mjs   (BASE_URL=http://localhost:3000 mặc định)
 // Tạo 4 tài khoản tester mới. Với Seed Data chỉ ĐỌC (riêng PIN 1234 của minhanh–hoangnam được nhập ĐÚNG để lấy unlock token).
+import { randomUUID } from 'node:crypto';
 import { call, check, login, openSocket, section, summary, TINY_PNG, withTimeout } from './lib.mjs';
 
 const suffix = Math.random().toString(36).slice(2, 8);
@@ -92,8 +93,6 @@ await Promise.all([sockB.next('connection.ready'), sockC.next('connection.ready'
   check('Mở chat với bạn đã có hội thoại -> 200 (idempotent)', r.status === 200 && r.data.id === convAB && r.data.peer.id === B.id && r.data.memberCount === 2 && r.data.isLocked === false && r.data.unreadCount === 0 && r.data.lastMessage === null, r.data);
   const self = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: A.id } });
   check('Chat với chính mình -> 400', self.status === 400, self.data);
-  const stranger = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: D.id } });
-  check('Chat với người chưa là bạn -> 403 FORBIDDEN', stranger.status === 403 && stranger.data.code === 'FORBIDDEN', stranger.data);
   const badType = await call('POST', '/conversations', { token: A.token, body: { type: 'x' } });
   check('type sai -> 400', badType.status === 400, badType.data);
   const patchDirect = await call('PATCH', `/conversations/${convAB}`, { token: A.token, body: { name: 'abc' } });
@@ -109,6 +108,28 @@ await Promise.all([sockB.next('connection.ready'), sockC.next('connection.ready'
   await call('PUT', `/blocks/${A.id}`, { token: D.token });
   const blockedNew = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: D.id } });
   check('Bị chặn: tạo hội thoại mới -> 403 USER_BLOCKED', blockedNew.status === 403 && blockedNew.data.code === 'USER_BLOCKED', blockedNew.data);
+  await call('DELETE', `/blocks/${A.id}`, { token: D.token });
+
+  const direct = await call('POST', '/conversations', { token: A.token, body: { type: 'direct', userId: D.id } });
+  check('Tạo chat với người chưa kết bạn -> 201', direct.status === 201 && direct.data.peer?.id === D.id, direct.data);
+  const created = await sockD.next((m) => m.type === 'conversation.created' && m.data.conversation.id === direct.data.id, 3000);
+  check('Người chưa kết bạn nhận conversation.created', created?.data.conversation.peer?.id === A.id, created);
+  const messagePath = `/conversations/${direct.data.id}/messages`;
+  const body = { clientMessageId: randomUUID(), type: 'text', content: 'Xin chào!' };
+  const sent = await call('POST', messagePath, { token: A.token, body });
+  const received = await sockD.next((m) => m.type === 'message.new' && m.data.message.id === sent.data?.id, 3000);
+  check('Nhắn tin trước khi kết bạn -> 201 và nhận message.new', sent.status === 201 && received?.data.message.content === body.content, [sent.data, received]);
+
+  for (const callType of ['voice', 'video']) {
+    const requestId = randomUUID();
+    sockD.send('call.invite', { conversationId: direct.data.id, callType }, requestId);
+    const denied = await sockD.next((m) => m.requestId === requestId, 3000);
+    check(`Gọi ${callType} cho người chưa kết bạn -> FORBIDDEN`, denied?.type === 'error' && denied.data.code === 'FORBIDDEN', denied);
+  }
+
+  await call('PUT', `/blocks/${A.id}`, { token: D.token });
+  const blockedSend = await call('POST', messagePath, { token: A.token, body: { ...body, clientMessageId: randomUUID() } });
+  check('Bị chặn: gửi tin trong chat đã có -> 403 USER_BLOCKED', blockedSend.status === 403 && blockedSend.data.code === 'USER_BLOCKED', blockedSend.data);
   await call('DELETE', `/blocks/${A.id}`, { token: D.token });
   await befriend(C, A);
 }

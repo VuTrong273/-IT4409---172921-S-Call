@@ -38,7 +38,7 @@ export function messageExcerpt(message) {
 export function conversationPreview(message) {
   if (!message) return '';
   if (message.recalled) return message.mine ? t("Bạn đã thu hồi một tin nhắn") : t("Tin nhắn đã được thu hồi");
-  if (message.kind === 'call') return messageExcerpt(message);
+  if (message.kind === 'call' || message.kind === 'system') return messageExcerpt(message);
 
   const prefix = message.mine ? t("Bạn: ") : '';
   if (message.kind === 'image') return prefix + t("Đã gửi ảnh");
@@ -48,14 +48,15 @@ export function conversationPreview(message) {
 }
 
 export function messageSender(message, conversation) {
-  return message.mine ? t("Bạn") : message.sender || conversation.nickname || conversation.name;
+  if (message.mine) return t("Bạn");
+  return message.senderNickname || (conversation.type !== 'group' && conversation.nickname) || message.sender || conversation.name;
 }
 
 export function getConversationSenders(conversation, profile, history) {
   const mine = { ...profile, key: 'mine', name: t("Bạn") };
   const other = { ...conversation, name: conversation.nickname || conversation.name, key: 'other' };
   const members = (conversation.members ?? []).map((member) => ({
-    ...member, name: member.name || member.displayName, key: 'member:' + member.id,
+    ...member, name: member.nickname || member.name || member.displayName, key: 'member:' + member.id,
   }));
   const isGroup = conversation.type === 'group';
   const known = isGroup ? [mine, ...members] : [mine, other];
@@ -64,7 +65,7 @@ export function getConversationSenders(conversation, profile, history) {
     if (message.mine) return mine;
     if (!isGroup) return other;
     const member = members.find((person) => message.senderId ? person.id === message.senderId : person.name === message.sender);
-    return member ?? { key: 'history:' + (message.senderId ?? message.sender ?? ''), name: message.sender || t("Thành viên") };
+    return member ?? { key: 'history:' + (message.senderId ?? message.sender ?? ''), name: message.senderNickname || message.sender || t("Thành viên") };
   }
 
   const options = new Map(known.map((person) => [person.key, person]));
@@ -82,7 +83,7 @@ export function countMessageCharacters(text) {
 
 export function sharedMessageLinks(history) {
   return history.flatMap((message) => {
-    if (message.recalled) return [];
+    if (message.recalled || message.kind === 'system') return [];
     const matches = message.text?.match(/https?:\/\/[^\s<>]+/gi) ?? [];
     return matches.flatMap((text, index) => {
       try {
@@ -135,5 +136,6 @@ export function muteOptions(now = new Date()) {
   ];
 }
 export function messageMatches(message, query) {
-  return !message.recalled && `${message.text || ''} ${message.name || ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  return !message.recalled && message.kind !== 'system'
+    && `${message.text || ''} ${message.name || ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 }

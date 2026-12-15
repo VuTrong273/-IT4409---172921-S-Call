@@ -36,8 +36,8 @@ export default function MessageComposer({ draft, reply, onCancelReply, onDraftCh
         setSendFailed(true);
         return;
       }
-    } catch {
-      setSendFailed(true);
+    } catch (failure) {
+      setSendFailed(failure?.code !== 'UNSUPPORTED_FILE_TYPE');
       return;
     } finally {
       sending.current = false;

@@ -901,8 +901,9 @@ paths:
       summary: Mở chat 1-1 hoặc tạo nhóm chat
       description: |
         * `type = direct`: nếu hội thoại đã tồn tại, luôn trả `200` với hội thoại hiện có (idempotent), kể cả khi
-          đã hủy kết bạn hoặc có quan hệ chặn (để xem lại lịch sử). Tạo mới yêu cầu không bên nào chặn bên kia
-          (`403 USER_BLOCKED`) và đã là bạn bè (`403 FORBIDDEN`).
+          đã hủy kết bạn hoặc có quan hệ chặn (để xem lại lịch sử). Hai người chưa kết bạn vẫn có thể tạo hội thoại
+          và gửi tin nhắn. Nếu một bên đã chặn bên kia, tạo mới hoặc gửi tin trả `403 USER_BLOCKED`.
+          Cuộc gọi 1-1 chỉ dành cho bạn bè.
         * `type = group`: `name` và `memberIds` (**tối thiểu 2 người khác**, đều phải là bạn của người tạo,
           tối đa 100) là bắt buộc. Người tạo trở thành **Trưởng nhóm**.
 
@@ -934,7 +935,7 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: Không phải bạn bè hoặc bị chặn (`FORBIDDEN` / `USER_BLOCKED`)
+          description: Tạo nhóm với người chưa là bạn (`FORBIDDEN`) hoặc tạo hội thoại 1-1 khi có quan hệ chặn (`USER_BLOCKED`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1363,6 +1364,7 @@ paths:
           chưa bị xóa ở phía mình (`DELETE /messages/{id}`).
         * Tin đã thu hồi vẫn xuất hiện với `recalled = true`, `content = null`, `attachments = []`.
         * Tin nhắn hệ thống cuộc gọi có `type = call` kèm đối tượng `call`.
+        * Tin hệ thống khi một thành viên tự rời nhóm có `type = group_leave`, với `content` là tên hiển thị tại lúc rời.
         * Hội thoại đã khóa PIN yêu cầu header `X-Conversation-Unlock-Token` (`423` nếu thiếu).
       parameters:
         - name: before
@@ -2346,7 +2348,7 @@ components:
       enum: [direct, group]
     MessageType:
       type: string
-      enum: [text, image, file, call]
+      enum: [text, image, file, call, group_leave]
     CallType:
       type: string
       enum: [voice, video]

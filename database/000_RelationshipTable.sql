@@ -28,7 +28,7 @@ CREATE TYPE user_status            AS ENUM ('active', 'deactivated', 'banned', '
 CREATE TYPE friend_request_status  AS ENUM ('pending', 'accepted', 'rejected', 'canceled');
 CREATE TYPE conversation_type      AS ENUM ('direct', 'group');
 CREATE TYPE member_role            AS ENUM ('admin', 'member');                -- admin = Trưởng nhóm
-CREATE TYPE message_type           AS ENUM ('text', 'image', 'file', 'call');  -- call = tin nhắn hệ thống của cuộc gọi
+CREATE TYPE message_type           AS ENUM ('text', 'image', 'file', 'call', 'group_leave');
 CREATE TYPE attachment_kind        AS ENUM ('image', 'file');
 CREATE TYPE call_type              AS ENUM ('voice', 'video');
 CREATE TYPE call_status            AS ENUM ('ringing', 'ongoing', 'ended', 'missed', 'rejected', 'canceled', 'failed');
