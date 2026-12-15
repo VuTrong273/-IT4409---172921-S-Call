@@ -33,7 +33,7 @@ info:
     |---|---|
     | `user` | Mọi chức năng người dùng. Trong nhóm chat, người tạo nhóm có thêm quyền **Trưởng nhóm** (`myRole = group_admin`). |
     | `admin` | Đăng nhập, đổi mật khẩu, đăng xuất, quản lý Dashboard, người dùng (tìm kiếm, khóa/mở khóa, xóa), xem nhật ký thao tác của Admins |
-    | `super_admin` | Chỉ có thể đăng nhập và đăng xuất, tạo/xóa Admin, đổi mật khẩu Admin không cần OTP, xem nhật ký thao tác của Admins. Mỗi lần đăng nhập hệ thống gửi email cảnh báo. |
+    | `super_admin` | Mọi quyền của Admin, cộng thêm tạo/xóa Admin và đổi mật khẩu Admin không cần OTP. Không đổi hoặc đặt lại được mật khẩu của chính mình. Mỗi lần đăng nhập hệ thống gửi email cảnh báo. |
 
     Mỗi operation quản trị có extension `x-roles` ghi role tối thiểu. Super Admin dùng được mọi API `/admin/*`
     dành cho Admin.
@@ -2092,9 +2092,10 @@ paths:
   /admin/audit-logs:
     get:
       tags: [Admin]
-      operationId: superAdminListAuditLogs
+      operationId: adminListAuditLogs
       summary: Nhật ký thao tác quản trị
-      x-roles: [super_admin]
+      description: Admin và Super Admin đều xem được toàn bộ nhật ký (mới → cũ), lọc theo hành động, người thực hiện và khoảng thời gian.
+      x-roles: [admin, super_admin]
       parameters:
         - name: action
           in: query

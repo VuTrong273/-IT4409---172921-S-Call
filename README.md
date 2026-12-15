@@ -325,12 +325,13 @@ trên màn hình theo yêu cầu demo). Khi công khai ra Internet hãy đổi s
 
 - Xác thực JWT (access 15 phút + refresh xoay vòng), OTP quên mật khẩu, cảnh báo Super Admin đăng nhập qua email.
 - Hồ sơ (giới tính, ngày sinh, số điện thoại chỉ chủ tài khoản thấy), bạn bè, biệt danh, chặn.
-- Hội thoại 1-1 / nhóm (quyền thành viên: đổi thông tin nhóm, ghim tin, gửi tin), khoá PIN, cài đặt riêng của từng người
-  (ghim, lưu trữ, tắt thông báo, xoá lịch sử).
+- Hội thoại 1-1 (nhắn được cả với người chưa kết bạn, gọi điện chỉ với bạn bè) / nhóm (quyền thành viên: đổi thông tin
+  nhóm, ghim tin, gửi tin; tin hệ thống "[Tên] đã rời nhóm"), khoá PIN, cài đặt riêng của từng người (ghim, lưu trữ,
+  tắt thông báo, xoá lịch sử).
 - Tin nhắn: thu hồi, đã đọc, trả lời, chuyển tiếp, cảm xúc, ghim tin, xoá phía tôi, tìm trong hội thoại và tìm toàn cục;
   tệp đính kèm qua MinIO.
 - Cuộc gọi WebRTC: signaling qua `/ws`, `GET /calls/ice-servers` cấp ICE (coturn / Metered / chỉ STUN).
-- API quản trị `/admin/*`: thống kê, tìm / lọc theo ngày tạo / sắp theo tên gọi, khoá / mở khoá / xoá người dùng, quản lý Admin, audit log.
+- API quản trị `/admin/*`: thống kê, tìm / lọc theo ngày tạo / sắp theo tên gọi, khoá / mở khoá / xoá người dùng, quản lý Admin (Super Admin), nhật ký thao tác (Admin và Super Admin).
 - Job nền (`src/jobs.js`): gửi lại mail lỗi (2 phút/lần, tối đa 3 lần), dọn session / OTP hết hạn và tệp mồ côi (mỗi giờ).
 - Tắt server (`docker compose stop`, Ctrl+C): dừng job, kết thúc cuộc gọi đang diễn ra (gửi `call.ended`), đóng WebSocket,
   ghi `last_seen_at`, đóng CSDL (tối đa 10 giây). Backend tắt đột ngột thì lần khởi động sau tự đóng các cuộc gọi còn treo.
@@ -346,13 +347,14 @@ $env:BASE_URL="http://localhost:8080"; node tests/stage6.smoke.mjs   # đi qua n
 | Biến          | Ý nghĩa                                                                                       |
 |---------------|-----------------------------------------------------------------------------------------------|
 | `BASE_URL`    | Địa chỉ backend hoặc nginx (mặc định `http://localhost:3000`)                                 |
+| `MINIO_URL`   | stage1: địa chỉ MinIO để tải thử ảnh đại diện (mặc định `http://localhost:9000`)               |
 | `NO_FAKE_IP=1`| Không giả header `CF-Connecting-IP` (bắt buộc khi chạy qua Cloudflare)                       |
 | `SKIP_PIN=1`  | Bỏ các kiểm tra PIN dùng tài khoản mẫu (stage3–6)                                             |
 | `GRACE_SECONDS`, `EXPECT_TURN=1` | stage6: thời gian chờ kết nối lại của server; bắt buộc có TURN trong ICE   |
 | `SUPER=1`     | stage7: chạy thêm phần Super Admin. Đăng nhập `superadmin` gửi mail cảnh báo, chỉ dùng với `MAIL_MODE=dev` |
 
 stage8 kiểm tra các tính năng mở rộng (hồ sơ, biệt danh, cài đặt hội thoại, trả lời / chuyển tiếp, cảm xúc, ghim tin,
-quyền nhóm, xoá phía tôi, xoá lịch sử, tìm kiếm toàn cục, lọc Admin).
+quyền nhóm, xoá phía tôi, xoá lịch sử, tìm kiếm toàn cục, lọc Admin, tin rời nhóm, đăng ký kèm ngày sinh / SĐT).
 
 Test tạo tài khoản `tester_*` mới, không sửa dữ liệu mẫu (trừ hội thoại / tin nhắn thử). Các route đăng nhập giới hạn
 10 lần/phút/IP, nên chạy hai test liên tiếp qua tên miền công khai cần cách nhau khoảng 1 phút.

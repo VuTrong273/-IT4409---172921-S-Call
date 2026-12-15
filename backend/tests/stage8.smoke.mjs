@@ -1,6 +1,7 @@
 // Smoke test các tính năng mở rộng theo FE: hồ sơ (giới tính, ngày sinh, SĐT), biệt danh, cài đặt riêng của hội thoại
 // (ghim / lưu trữ / tắt thông báo), trả lời / chuyển tiếp, cảm xúc, ghim tin, quyền thành viên nhóm, xóa tin phía tôi,
-// xóa lịch sử, tìm kiếm toàn cục, lọc / sắp xếp người dùng của Admin.
+// xóa lịch sử, tìm kiếm toàn cục, lọc / sắp xếp người dùng của Admin, tin hệ thống khi rời nhóm (group_leave),
+// đăng ký kèm ngày sinh / số điện thoại.
 //   Chạy: node tests/stage8.smoke.mjs   (BASE_URL=http://localhost:3000 mặc định)
 // Tạo 4 tài khoản tester mới; Seed Data chỉ ĐỌC (Admin mẫu `admin` chỉ dùng để xem danh sách người dùng).
 import crypto from 'node:crypto';
@@ -330,6 +331,51 @@ section('Admin: lọc theo ngày tạo, sắp xếp theo tên gọi');
   check('to (bao gồm mốc): A, B, C', to.join() === [A.username, B.username, C.username].join(), to);
   check('from > to -> 400', (await call('GET', `/admin/users?from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z`, { token: at })).status === 400);
   check('from sai định dạng -> 400', (await call('GET', '/admin/users?from=hôm-qua', { token: at })).status === 400);
+}
+
+section('Tin hệ thống khi thành viên tự rời nhóm (group_leave)');
+{
+  // Nhóm G lúc này: A (Trưởng nhóm), B, C, D
+  for (const s of [SA, SB, SC, SD]) s.events.length = 0;
+  const leave = await call('DELETE', `/conversations/${G}/members/${C.id}`, { token: C.token });
+  check('C tự rời nhóm -> 204', leave.status === 204, leave.data);
+  const evB = await withTimeout(SB.next((m) => m.type === 'message.new' && m.data.message.conversationId === G && m.data.message.type === 'group_leave'), 2000);
+  const sys = evB?.data.message;
+  check('B nhận message.new type = group_leave, content = tên hiển thị của C, không có người gửi', sys?.content === 'Trần Dũng' && sys.sender === null, sys);
+  const evA = await withTimeout(SA.next(ofMessage('message.new', sys?.id)), 2000);
+  const evD = await withTimeout(SD.next(ofMessage('message.new', sys?.id)), 2000);
+  check('A và D (vào nhóm sau) cũng nhận', Boolean(evA && evD));
+  check('C (người rời) không nhận tin này', (await quiet(SC, ofMessage('message.new', sys?.id), 600)) === null);
+  check('Lịch sử nhóm và lastMessage có tin rời nhóm', (await list(A, G)).some((m) => m.id === sys?.id) && (await conversation(B, G)).lastMessage?.id === sys?.id);
+  const react = await call('PUT', `/messages/${sys?.id}/reaction`, { token: B.token, body: { emoji: '👍' } });
+  check('Thả cảm xúc tin hệ thống -> 409 INVALID_STATE', react.status === 409 && react.data.code === 'INVALID_STATE', react.data);
+  check('Ghim tin hệ thống -> 409', (await call('PUT', `/messages/${sys?.id}/pin`, { token: A.token })).status === 409);
+  check('Trả lời tin hệ thống -> 400', (await send(B, G, { content: 'x', replyToMessageId: sys?.id })).status === 400);
+  check('Thu hồi tin hệ thống -> 403', (await call('POST', `/messages/${sys?.id}/recall`, { token: A.token })).status === 403);
+  const inConv = (await call('GET', `/conversations/${G}/messages/search?q=${encodeURIComponent('Trần Dũng')}`, { token: B.token })).data.items ?? [];
+  const global = (await call('GET', `/messages/search?q=${encodeURIComponent('Trần Dũng')}`, { token: B.token })).data.items ?? [];
+  check('Tìm kiếm (trong hội thoại và toàn cục) không trả tin hệ thống', !inConv.some((m) => m.id === sys?.id) && !global.some((m) => m.id === sys?.id), { inConv, global });
+
+  SB.events.length = 0;
+  const kick = await call('DELETE', `/conversations/${G}/members/${D.id}`, { token: A.token });
+  check('Trưởng nhóm xóa D -> 204, không tạo tin rời nhóm', kick.status === 204 &&
+    (await quiet(SB, (m) => m.type === 'message.new' && m.data.message.type === 'group_leave', 800)) === null, kick.data);
+}
+
+section('Đăng ký kèm ngày sinh, số điện thoại (tùy chọn)');
+{
+  const tag = Math.random().toString(36).slice(2, 8);
+  const body = { email: `s8r_${tag}@example.com`, username: `s8r_${tag}`, displayName: 'Tester Đăng Ký', password: PASSWORD };
+  const r = await call('POST', '/auth/register', { body: { ...body, dateOfBirth: '2003-05-20', phoneNumber: '0987 654.321' } });
+  check('Đăng ký có ngày sinh + SĐT -> 201, SĐT đã chuẩn hóa', r.status === 201 && r.data.user.dateOfBirth === '2003-05-20' && r.data.user.phoneNumber === '0987654321', r.data);
+  const me = await call('GET', '/users/me', { token: r.data.tokens?.accessToken });
+  check('GET /users/me trả lại đúng hai trường', me.data.dateOfBirth === '2003-05-20' && me.data.phoneNumber === '0987654321', me.data);
+  const plain = await call('POST', '/auth/register', { body: { ...body, email: `s8s_${tag}@example.com`, username: `s8s_${tag}` } });
+  check('Không gửi hai trường -> 201, giá trị null', plain.status === 201 && plain.data.user.dateOfBirth === null && plain.data.user.phoneNumber === null, plain.data.user);
+  const badDate = await call('POST', '/auth/register', { body: { ...body, email: `s8t_${tag}@example.com`, username: `s8t_${tag}`, dateOfBirth: '2003-02-30' } });
+  const badPhone = await call('POST', '/auth/register', { body: { ...body, email: `s8u_${tag}@example.com`, username: `s8u_${tag}`, phoneNumber: '12ab' } });
+  check('Ngày sinh / SĐT sai -> 400 kèm tên trường', badDate.status === 400 && JSON.stringify(badDate.data).includes('dateOfBirth') &&
+    badPhone.status === 400 && JSON.stringify(badPhone.data).includes('phoneNumber'), [badDate.data, badPhone.data]);
 }
 
 for (const s of [SA, SB, SC, SD]) s.ws.close();

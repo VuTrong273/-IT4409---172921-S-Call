@@ -100,6 +100,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | AUTH-25 | Giới tính, ngày sinh, số điện thoại | Đăng nhập `minhanh` (seed: Nữ, 12/03/2004, `0912345678`) | Mở Hồ sơ; đổi Giới tính, Ngày sinh, nhập SĐT `0987 654 321`; lưu, tải lại trang | Giá trị mới được lưu; SĐT lưu dạng chuẩn hoá `0987654321` | Đ | P2 | `PATCH /users/me` | |
 | AUTH-26 | Hồ sơ – giá trị không hợp lệ | Đăng nhập | Ngày sinh không tồn tại (30/02) hoặc trong tương lai; SĐT `12ab` hoặc ít hơn 8 chữ số | Báo lỗi tại trường tương ứng (`400`), không lưu | S | P2 | `PATCH /users/me` | |
 | AUTH-27 | Số điện thoại chỉ chủ tài khoản thấy | `minhanh` đã có SĐT | `quocbao` mở hồ sơ `minhanh` | Thấy Giới tính, Ngày sinh; **không** thấy SĐT (`GET /users/{id}` không có `phoneNumber`) | S | P2 | `GET /users/{id}` | |
+| AUTH-28 | Đăng ký kèm ngày sinh, số điện thoại | Chưa có tài khoản `tester02` | Mở trang Đăng ký, nhập Email `tester02@example.com`, Username `tester02`, Họ tên, Mật khẩu, Ngày sinh `20/05/2003`, SĐT `0987 654 321` → Đăng ký; mở Hồ sơ. Thử lại với ngày sinh trong tương lai hoặc SĐT `12ab` | Đăng ký thành công, Hồ sơ hiện đúng ngày sinh và SĐT `0987654321` (đã bỏ khoảng trắng); bỏ trống hai ô vẫn đăng ký được; giá trị sai bị từ chối với lỗi ở đúng ô (`400`) | Đ | P2 | `POST /auth/register` | |
 
 ### 3.2 Tìm kiếm và kết bạn (Tính năng 2)
 
@@ -174,6 +175,8 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | MSG-33 | Xoá tin ở phía tôi | `minhanh`, `quocbao` mở chat 1-1 | `minhanh` chọn "Chỉ xoá ở phía bạn" một tin; thử Hoàn tác; xoá lại và chờ hết 8 giây; tải lại trang | Hoàn tác khôi phục tin; sau 8 giây tin biến mất vĩnh viễn ở phía `minhanh` (cả tab khác, WS `message.hidden`); `quocbao` vẫn thấy tin | Đ | P3 | `DELETE /messages/{id}` | |
 | MSG-34 | Xoá lịch sử trò chuyện | `minhanh` mở chat với `tuankiet` | Chi tiết hội thoại → Xoá lịch sử; chờ hết thời hạn hoàn tác; tải lại trang; `tuankiet` gửi tin mới | Hội thoại biến mất khỏi danh sách của `minhanh` kể cả sau khi tải lại; `tuankiet` vẫn thấy đủ lịch sử; hội thoại xuất hiện lại khi có tin mới | Đ | P3 | `POST …/clear-history` | |
 | MSG-35 | Thành viên vào sau không thấy tin cũ | `minhanh` thêm `thutrang` vào **BTL Web 36** (MSG-12) | `thutrang` mở nhóm, xem các tin trả lời tin cũ và thanh ghim | Không thấy tin trước lúc vào nhóm, kể cả qua trích dẫn trả lời và danh sách ghim | S | P2 | `GET …/messages`, `GET …/pinned-messages` | |
+| MSG-36 | Nhắn tin với người chưa kết bạn | `minhanh` và `giahuy` chưa là bạn (sau FRD-08) | `minhanh` tìm `giahuy`, mở chat và gửi "Chào bạn"; `giahuy` trả lời; `minhanh` thử Gọi thoại / Gọi video; sau đó `giahuy` chặn `minhanh` rồi `minhanh` gửi tiếp | Mở được hội thoại 1-1, `giahuy` nhận tin realtime (`conversation.created`, `message.new`) và trả lời được; không gọi được vì chưa là bạn (`FORBIDDEN`); khi bị chặn thì gửi tin bị từ chối (`USER_BLOCKED`) nhưng vẫn xem được lịch sử | Đ | P2 | `POST /conversations` (`type=direct`), `POST …/messages`, WS `call.invite` | |
+| MSG-37 | Tin hệ thống khi thành viên rời nhóm | `thutrang` là thành viên **BTL Web 36** (MSG-12) | `thutrang` bấm Rời nhóm; `minhanh` xem nhóm, thử thả cảm xúc / trả lời / ghim dòng thông báo, tìm "Thu Trang" trong nhóm | Mọi thành viên còn lại thấy ngay dòng hệ thống "Hoàng Thu Trang đã rời nhóm." ở khung chat và dòng xem trước của danh sách hội thoại; không thả cảm xúc, trả lời, ghim được dòng này và tìm kiếm không trả về nó; `thutrang` không còn thấy nhóm. Trưởng nhóm xoá thành viên (MSG-13) thì không có dòng này | Đ | P3 | `DELETE /conversations/{id}/members/{userId}`, WS `message.new` (`type = group_leave`) | |
 
 ### 3.5 Tìm kiếm và phân trang tin nhắn (Tính năng 5)
 
@@ -252,7 +255,7 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | ADM-04 | Khoá tài khoản | `quocbao` đang online | `admin` Khoá `quocbao` | `quocbao` bị **ngắt WebSocket ngay lập tức** (`session.terminated`), không đăng nhập lại được (AUTH-09); ghi nhật ký | Đ | P1 | `POST /admin/users/{id}/ban`, WS `session.terminated` | |
 | ADM-05 | Mở khoá tài khoản | `quockhanh` đang `banned` (seed) | `admin` Mở khoá `quockhanh`; đăng nhập `quockhanh` | Đăng nhập được | Đ | P1 | `POST /admin/users/{id}/unban` | |
 | ADM-06 | Xoá tài khoản (xoá mềm + ẩn danh) | Có tài khoản thử `tester01` | `admin` xoá `tester01` | `status=deleted`, email/username/tên bị ẩn danh trong DB; tin cũ hiển thị "Người dùng đã xóa"; không đăng nhập/tìm thấy được | Đ | P1 | `DELETE /admin/users/{id}` | |
-| ADM-07 | Xem nhật ký thao tác | Đã làm ADM-04..06; đăng nhập `superadmin` (`GET /admin/audit-logs` chỉ dành cho Super Admin) | Mở Nhật ký (audit log) | Có đủ bản ghi hành động, người thực hiện, đối tượng, thời gian, IP; lọc/phân trang được | Đ | P1 | `GET /admin/audit-logs` | |
+| ADM-07 | Xem nhật ký thao tác | Đã làm ADM-04..06; đăng nhập `admin` (Super Admin cũng xem được, xem SAD-02) | Mở mục Nhật ký thao tác; lọc theo thao tác "Khoá tài khoản", theo người thực hiện `admin`, theo khoảng thời gian; chuyển trang | Có đủ bản ghi hành động, người thực hiện, đối tượng, thời gian, IP (gồm cả thao tác của Super Admin); lọc/phân trang được; user thường gọi API nhận `403` | Đ | P1 | `GET /admin/audit-logs` | |
 | ADM-08 | User thường không vào được admin | Đăng nhập `minhanh` | Gọi `GET /admin/stats`, mở `/admin` | `403`, giao diện không hiển thị menu admin | S | P1 | mọi `/admin/*` | |
 | ADM-09 | Admin không khoá/xoá được Admin khác hoặc Super Admin | Đăng nhập `admin` | Khoá/xoá `superadmin` hoặc Admin khác (OpenAPI: ban/delete chỉ áp dụng cho role `user`) | Bị từ chối (`403`/`409`), tài khoản đích không đổi | S | P1 | `POST …/ban`, `DELETE …` | |
 | ADM-10 | Admin không tạo/xoá Admin | Đăng nhập `admin` | Gọi `POST /admin/admins` | `403` (chỉ Super Admin) | S | P1 | `POST /admin/admins` | |
@@ -328,10 +331,10 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 
 | #  | Tính năng (PRD)                                            | Nhóm test case    | Số TC   |
 |----|------------------------------------------------------------|-------------------|---------|
-| 1  | Đăng ký, Đăng nhập và Hồ sơ                                | AUTH-01 … AUTH-27 | 27      |
+| 1  | Đăng ký, Đăng nhập và Hồ sơ                                | AUTH-01 … AUTH-28 | 28      |
 | 2  | Tìm kiếm và Kết bạn                                        | FRD-01 … FRD-17   | 17      |
 | 3  | Trạng thái Online/Offline                                  | PRS-01 … PRS-07   | 7       |
-| 4  | Nhắn tin 1-1 và Nhóm                                       | MSG-01 … MSG-35   | 35      |
+| 4  | Nhắn tin 1-1 và Nhóm                                       | MSG-01 … MSG-37   | 37      |
 | 5  | Tìm kiếm và Phân trang tin nhắn                            | SRC-01 … SRC-09   | 9       |
 | 6  | Bảo mật cuộc trò chuyện (PIN)                              | PIN-01 … PIN-11   | 11      |
 | 7  | Gọi thoại và Gọi video 1-1                                 | CALL-01 … CALL-18 | 18      |
@@ -339,15 +342,15 @@ Mọi tài khoản mẫu có mật khẩu `Scall@2026` (xem README mục 4). Tà
 | 9  | Quản trị hệ thống                                          | ADM-01 … ADM-12   | 12      |
 | 10 | Quản trị tài khoản Admin                                   | SAD-01 … SAD-07   | 7       |
 | –  | Phi chức năng (hiệu năng, responsive, bảo mật, triển khai) | NFR-01 … NFR-27   | 27      |
-|    | **Tổng**                                                   |                   | **177** |
+|    | **Tổng**                                                   |                   | **180** |
 
 **Ghi chú đối chiếu PRD và OpenAPI (thống nhất trước khi kiểm thử):**
 
 - Tài khoản mẫu `@scall.local` (email không có thật): đổi / quên / đặt lại mật khẩu và tự vô hiệu hoá trả `403`; đăng ký bằng tên miền này trả `400`. Các test liên quan dùng `tester01` (email thật). Tài khoản mẫu vẫn đặt / đổi / tắt PIN và đăng nhập lại để kích hoạt (`dinhkhoa`) bình thường.
 - Bản triển khai chạy `APP_ENV=production`, `MAIL_MODE=smtp`: OTP và cảnh báo Super Admin gửi qua email thật; `GET /dev/emails` trả `404` và không có `debugOtp` (NFR-22).
-- Super Admin kế thừa mọi quyền Admin; `GET /admin/audit-logs` và `/admin/admins/*` chỉ dành cho Super Admin.
+- Super Admin kế thừa mọi quyền Admin; `/admin/admins/*` chỉ dành cho Super Admin. Nhật ký thao tác (`GET /admin/audit-logs`) Admin và Super Admin đều xem được (PRD).
 - Chặn chỉ ngăn **tương tác** (gửi tin, gọi, tạo hội thoại mới): hai bên vẫn mở lại được hội thoại 1-1 cũ, xem lịch sử và tệp cũ.
-- Các tính năng mở rộng theo giao diện FE (ngoài PRD v1.1): giới tính / ngày sinh / SĐT, biệt danh, ghim / lưu trữ / tắt thông báo hội thoại, trả lời, chuyển tiếp, cảm xúc, ghim tin, xoá tin phía tôi, xoá lịch sử, quyền thành viên nhóm, tìm kiếm toàn cục, lọc / sắp xếp người dùng của Admin. Đều lưu trên server (đồng bộ giữa các thiết bị), test case gắn ưu tiên P2–P3.
+- Các tính năng mở rộng theo giao diện FE (ngoài PRD v1.1): giới tính / ngày sinh / SĐT, biệt danh, ghim / lưu trữ / tắt thông báo hội thoại, trả lời, chuyển tiếp, cảm xúc, ghim tin, xoá tin phía tôi, xoá lịch sử, quyền thành viên nhóm, tìm kiếm toàn cục, lọc / sắp xếp người dùng của Admin, đăng ký kèm ngày sinh / SĐT, nhắn tin với người chưa kết bạn (gọi điện vẫn chỉ với bạn bè), tin hệ thống khi rời nhóm. Đều lưu trên server (đồng bộ giữa các thiết bị), test case gắn ưu tiên P2–P3.
 - Biệt danh, ghim / lưu trữ / tắt thông báo hội thoại, xoá tin phía tôi và xoá lịch sử là **cài đặt riêng** của từng người; cảm xúc và tin ghim thì mọi thành viên cùng thấy. Xoá phía tôi / xoá lịch sử chỉ ghi lên server sau 8 giây "Hoàn tác".
 - PRD ghi giới hạn file **20MB** (`MAX_UPLOAD_MB=20`). Nginx cho phép body tối đa 25MB (dư phần overhead multipart), nên backend phải là nơi chặn file > 20MB (MSG-19).
 
@@ -377,8 +380,8 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 | 10 | **Gọi video** từ `minhanh` tới `quocbao` (khác mạng nếu có): đổ chuông, Nghe máy, bật/tắt mic/camera, **chia sẻ màn hình**, kết thúc → tin hệ thống "Cuộc gọi video – mm:ss" | `minhanh`, `quocbao` | CALL-02, 03, 04, HIS-01, HIS-04, CALL-14 |
 | 11 | **Gọi nhỡ/từ chối**: `minhanh` gọi `quocbao`, `quocbao` từ chối; gọi lần nữa, không nghe (30s) → "Cuộc gọi nhỡ"; xem **lịch sử cuộc gọi** có sẵn của chat `minhanh`–`quocbao` (03:15) | `minhanh`, `quocbao` | CALL-06, 08, HIS-05, 06 |
 | 12 | **Responsive**: thu nhỏ cửa sổ hoặc dùng điện thoại → 1 cột, chuyển danh sách ↔ chat | – | NFR-07, 08 |
-| 13 | **Admin**: đăng nhập `admin` → Dashboard thống kê; tìm `quocbao`, **Khoá** (`quocbao` bị ngắt ngay), **Mở khoá**; mở khoá `quockhanh` (đang bị khoá) | `admin`, `quocbao`, `quockhanh` | ADM-01, 03, 04, 05, AUTH-09 |
-| 14 | **Super Admin**: đăng nhập `superadmin` → mail cảnh báo tới hộp thư; **tạo Admin mới**, đổi mật khẩu không cần OTP, xoá Admin, xem **nhật ký thao tác** (thấy các lần khoá/mở khoá ở bước 13) | `superadmin` | SAD-01, 03, 05, 06, ADM-07 |
+| 13 | **Admin**: đăng nhập `admin` → Dashboard thống kê; tìm `quocbao`, **Khoá** (`quocbao` bị ngắt ngay), **Mở khoá**; mở khoá `quockhanh` (đang bị khoá); xem **nhật ký thao tác** vừa thực hiện | `admin`, `quocbao`, `quockhanh` | ADM-01, 03, 04, 05, 07, AUTH-09 |
+| 14 | **Super Admin**: đăng nhập `superadmin` → mail cảnh báo tới hộp thư; **tạo Admin mới**, đổi mật khẩu không cần OTP, xoá Admin, xem **nhật ký thao tác** (thấy các lần khoá/mở khoá ở bước 13) | `superadmin` | SAD-01, 02, 03, 05, 06 |
 | 15 | **Tự vô hiệu hoá**: `dinhkhoa` (đã vô hiệu) đăng nhập → tài khoản hoạt động trở lại | `dinhkhoa` | AUTH-22 |
 | 16 | Tổng kết: Docker Compose, Cloudflare Tunnel (HTTPS), Coturn, test case | – | NFR-15, 26, 27 |
 
@@ -399,7 +402,7 @@ Thời lượng: **15 - 20 phút**. Chuẩn bị trước:
 
 | Tổng số TC | Pass | Fail | Chưa chạy | Tỷ lệ Pass |
 |------------|------|------|-----------|------------|
-| 177        |      |      |           |            |
+| 180        |      |      |           |            |
 
 **Danh sách lỗi phát hiện:**
 

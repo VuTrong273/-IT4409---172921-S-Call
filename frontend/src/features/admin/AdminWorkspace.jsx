@@ -44,8 +44,8 @@ export default function AdminWorkspace({ section, session }) {
     { key: 'users', href: `${ADMIN_PATH}/users`, label: tr('Người dùng', 'Users'), icon: 'users' },
     ...(superAdmin ? [
       { key: 'accounts', href: `${ADMIN_PATH}/accounts`, label: tr('Quản lý Admin', 'Admin accounts'), icon: 'shieldCheck' },
-      { key: 'audit', href: `${ADMIN_PATH}/audit`, label: tr('Nhật ký thao tác', 'Audit log'), icon: 'file' },
     ] : []),
+    { key: 'audit', href: `${ADMIN_PATH}/audit`, label: tr('Nhật ký thao tác', 'Audit log'), icon: 'file' },
     { key: 'settings', href: `${ADMIN_PATH}/settings`, label: tr('Cài đặt', 'Settings'), icon: 'settings' },
   ];
   const view = navigation.find((item) => item.key === (section || 'overview'));

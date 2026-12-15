@@ -137,10 +137,9 @@ adminRouter.put(
   })
 );
 
-// GET /admin/audit-logs?action=&actorId=&from=&to=&page=&pageSize=
+// GET /admin/audit-logs?action=&actorId=&from=&to=&page=&pageSize=  (Admin và Super Admin)
 adminRouter.get(
   '/audit-logs',
-  superOnly,
   asyncHandler(async (req, res) => {
     const pagination = parsePagination(req.query);
     const v = createValidator();

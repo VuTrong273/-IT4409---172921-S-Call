@@ -50,7 +50,7 @@ check('Không token -> 401', (await call('GET', '/admin/stats')).status === 401)
 check('User thường -> 403', (await call('GET', '/admin/stats', { token: T1.token })).status === 403);
 check('User thường GET /admin/users -> 403', (await call('GET', '/admin/users', { token: T1.token })).status === 403);
 check('Admin POST /admin/admins -> 403 (chỉ Super Admin)', (await call('POST', '/admin/admins', { token: at, body: { email: `x_${suffix}@example.com`, username: `x_${suffix}`, displayName: 'X', password: PASSWORD } })).status === 403);
-check('Admin GET /admin/audit-logs -> 403', (await call('GET', '/admin/audit-logs', { token: at })).status === 403);
+check('User thường GET /admin/audit-logs -> 403', (await call('GET', '/admin/audit-logs', { token: T1.token })).status === 403);
 check('Admin PUT /admin/admins/{id}/password -> 403', (await call('PUT', `/admin/admins/${adm.user.id}/password`, { token: at, body: { newPassword: 'Matkhau456' } })).status === 403);
 
 section('GET /admin/stats');
@@ -194,6 +194,18 @@ section('Xóa tài khoản (xóa mềm + ẩn danh)');
   const st = await call('GET', `/admin/users?status=deleted&q=deleted_${hex}`, { token: at });
   check('Lọc status=deleted tìm thấy T4', st.data.items.length === 1, st.data);
   s2.ws.close();
+}
+
+section('Nhật ký thao tác (Admin xem được)');
+{
+  const logs = await call('GET', `/admin/audit-logs?actorId=${adm.user.id}&pageSize=100`, { token: at });
+  const items = logs.data.items ?? [];
+  check('Admin GET /admin/audit-logs -> 200, mới -> cũ', logs.status === 200 && items.every((x, i) => i === 0 || x.createdAt <= items[i - 1].createdAt), logs.data);
+  check('Thấy user.ban, user.unban (T1) và user.delete (T4) do chính Admin thực hiện',
+    ['user.ban', 'user.unban'].every((a) => items.some((x) => x.action === a && x.target?.id === T1.id && x.actor.id === adm.user.id)) &&
+      items.some((x) => x.action === 'user.delete' && x.target?.id === T4.id), items.length);
+  const f = await call('GET', `/admin/audit-logs?action=user.ban&actorId=${adm.user.id}`, { token: at });
+  check('Admin lọc theo action + actorId', f.status === 200 && f.data.items.length >= 1 && f.data.items.every((x) => x.action === 'user.ban' && x.actor.id === adm.user.id), f.data);
 }
 
 if (process.env.SUPER) {
